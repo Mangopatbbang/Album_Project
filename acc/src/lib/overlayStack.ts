@@ -124,6 +124,11 @@ export function unregisterOverlay(id: number) {
   });
 }
 
+/** 열린 오버레이가 하나라도 있는지 (예: 스와이프 탭 이동을 모달 위에서 막을 때) */
+export function hasOpenOverlay(): boolean {
+  return stack.length > 0;
+}
+
 /**
  * 오버레이를 스택에 등록한다. open인 동안 ESC·뒤로가기가 이 레이어에 올 때(맨 위일 때)만 onRequestClose가 호출된다.
  * ✕·배경 클릭 등 레이어 자체 UI로 닫을 때는 기존처럼 직접 닫으면 되고, 닫혀서 open이 false가 되면 히스토리는 자동 정리된다.

@@ -349,12 +349,28 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
 
     const data = await res.json();
 
+    // 함께 준 점수 저장 — 입고는 이미 완료됐으므로 실패해도 흐름은 그대로 두되, 조용히 넘기지 않고 안내
+    // (예: 명반전 12장이 찬 상태에서 8점 → 서버가 409 HOF_LIMIT_REACHED로 거절)
     if (score !== null) {
-      await apiFetch("/api/ratings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ albumId: data.id, score, one_line_review: oneLineReview || undefined }),
-      });
+      const ratingFailMsg = "입고는 완료됐지만 점수 저장에 실패했어요. 앨범을 열어 다시 매겨주세요";
+      try {
+        const rRes = await apiFetch("/api/ratings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ albumId: data.id, score, one_line_review: oneLineReview || undefined }),
+        });
+        if (!rRes.ok) {
+          const rData = await rRes.json().catch(() => null) as { code?: string } | null;
+          showToast(
+            rData?.code === "HOF_LIMIT_REACHED"
+              ? "입고는 완료됐지만 명반전이 가득 차 8점은 저장되지 않았어요. 앨범을 열어 다시 매겨주세요"
+              : ratingFailMsg,
+            "error",
+          );
+        }
+      } catch {
+        showToast(ratingFailMsg, "error");
+      }
     }
 
     setSaving(false);

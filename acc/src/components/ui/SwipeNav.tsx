@@ -1,5 +1,6 @@
 "use client";
 
+import { hasOpenOverlay } from "@/lib/overlayStack";
 import { useEffect, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -65,8 +66,9 @@ export default function SwipeNav() {
       if (Math.abs(dx) < SWIPE_THRESHOLD) return;
       if (Math.abs(dx) < Math.abs(dy) * RATIO_THRESHOLD) return;
 
-      // 모달이 열린 상태(body 스크롤 잠금)면 탭 이동 무시
-      if (document.body.style.overflow === "hidden") return;
+      // 모달이 열린 상태면 탭 이동 무시 — body 스크롤 잠금(기존) 또는 오버레이 스택에 열린 레이어가 있을 때
+      // (스크롤을 잠그지 않는 모달 위에서 밀면 모달은 그대로 두고 뒤 탭만 바뀌던 문제)
+      if (document.body.style.overflow === "hidden" || hasOpenOverlay()) return;
 
       // 수평 스크롤 가능한 요소 위에서 시작한 스와이프 무시
       if (isScrollableHorizontally(touchStart.current.target)) return;
