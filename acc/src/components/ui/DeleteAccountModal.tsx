@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlayLayer } from "@/lib/overlayStack";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -19,19 +20,14 @@ export default function DeleteAccountModal({ onClose }: Props) {
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => { if (!deletingRef.current) onCloseRef.current(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !deletingRef.current) onCloseRef.current(); };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 이 레이어가 맨 위일 때만 호출 (docs/refactor/overlay-stack.md)
+  // 탈퇴 진행 중에는 닫기 거절 (기존 동작 유지)
+  useOverlayLayer(true, () => {
+    if (deletingRef.current) return false;
+    onCloseRef.current();
+  });
 
   const handleDelete = async () => {
     if (deleting || input !== "탈퇴합니다") return;

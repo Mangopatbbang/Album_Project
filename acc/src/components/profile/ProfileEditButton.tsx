@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlayLayer } from "@/lib/overlayStack";
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -49,22 +50,15 @@ export default function ProfileEditButton({ userId, initialDisplayName, initialE
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { if (cropModeRef.current) setCropMode(false); else doClose(); }
-    };
-    document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => { if (!cropModeRef.current) doClose(); };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, [open]);
+  // ESC·뒤로가기: 오버레이 스택 — 이 레이어가 맨 위일 때만 호출 (docs/refactor/overlay-stack.md)
+  // 자르기 모드에선 모달을 닫지 않고 자르기만 종료 — ESC·뒤로가기 동일 ("이전 상태로")
+  useOverlayLayer(open, () => {
+    if (cropModeRef.current) { setCropMode(false); return false; }
+    doClose();
+  });
 
   if (!profile || profile.id !== userId) return null;
 

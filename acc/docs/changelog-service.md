@@ -531,7 +531,13 @@ SSR 이후 React 하이드레이션 전에 이미지가 먼저 로드되면 `onL
 
 - 증상: 우측 상단 닉네임 대신 로딩 점 3개가 계속됨 (간헐, 토큰 만료 후 페이지 열 때)
 - 원인: `AuthContext`가 Supabase `onAuthStateChange` **async 콜백** 안에서 프로필 DB 조회를 await — Supabase는 세션 복구 시 인증 잠금을 쥔 채 콜백을 기다리고, DB 조회(getSession)는 같은 잠금을 기다려 교착 (Supabase 공식 deprecated 경고 패턴)
-- 수정: 처리 로직은 그대로 `handleAuthEvent`로 옮기고 콜백은 `setTimeout(0)`으로 잠금 밖에서 실행. 동반 수정 — 로그아웃 시 진행 중 프로필 조회 무효화(seq), `refreshProfile` 완료 시 로딩 해제(가입 직후 고착 방지): 어드민 옛 별칭 목록 UI 잔재(통합 아티스트 테이블로 대체, 86줄), 값 안 쓰는 컨텍스트 훅 구독(ArtistModal·AlbumAddModal·SoundCloudAddModal), 미사용 import·변수
+- 수정: 처리 로직은 그대로 `handleAuthEvent`로 옮기고 콜백은 `setTimeout(0)`으로 잠금 밖에서 실행. 동반 수정 — 로그아웃 시 진행 중 프로필 조회 무효화(seq), `refreshProfile` 완료 시 로딩 해제(가입 직후 고착 방지)
+
+### 2026-11-29 — 오버레이 스택 0~1단계
+
+- `src/lib/overlayStack.ts` + `useOverlayLayer` — ESC·뒤로가기를 맨 위 레이어 하나에만 전달. 레이어 번호 기반 뒤로가기 판별, 닫기 거절 시 1회 재삽입(무한루프 차단), 교체 시 히스토리 재사용, 한글 조합 중 ESC 무시
+- 1단계 이전: 아바타 확대·팔로우 목록·프로필 공유·설정·탈퇴·모바일 설정 시트·공통 청음·프로필 편집 (스크롤 잠금·닫기 동작 유지)
+- 설계·진행: `docs/refactor/overlay-stack.md`: 어드민 옛 별칭 목록 UI 잔재(통합 아티스트 테이블로 대체, 86줄), 값 안 쓰는 컨텍스트 훅 구독(ArtistModal·AlbumAddModal·SoundCloudAddModal), 미사용 import·변수
 
 ---
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlayLayer } from "@/lib/overlayStack";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { User } from "@/types";
@@ -104,20 +105,8 @@ export default function ComparisonSection({ userId, topGenreMap, avatarMap }: Pr
 
   const closeCommon = () => setCommonModal(null);
 
-  useEffect(() => {
-    if (!commonModal) return;
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => setCommonModal(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setCommonModal(null); };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [commonModal?.userId]);
+  // ESC·뒤로가기: 오버레이 스택 — 이 레이어가 맨 위일 때만 호출 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(!!commonModal, () => { setCommonModal(null); });
 
   const genreBadges = (id: string) => (topGenreMap?.[id] ?? []).map((g) => {
     const gColor = GENRE_COLOR[g] ?? "#94a3b8";

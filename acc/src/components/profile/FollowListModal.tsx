@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlayLayer } from "@/lib/overlayStack";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
@@ -30,19 +31,10 @@ export default function FollowListModal({
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => onCloseRef.current();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 이 레이어가 맨 위일 때만 호출 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => { onCloseRef.current(); });
 
   useEffect(() => {
     fetch(`/api/follows?userId=${userId}&list=${type}`)

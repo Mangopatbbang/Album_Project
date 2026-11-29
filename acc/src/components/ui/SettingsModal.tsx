@@ -1,5 +1,6 @@
 "use client";
 
+import { useOverlayLayer } from "@/lib/overlayStack";
 import { useEffect, useRef, useState } from "react";
 import { useNotifications } from "@/context/NotificationsContext";
 
@@ -44,19 +45,10 @@ export default function SettingsModal({ onClose }: Props) {
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => doCloseRef.current();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doCloseRef.current(); };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 이 레이어가 맨 위일 때만 호출 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => { doCloseRef.current(); });
 
   return (
     <div
