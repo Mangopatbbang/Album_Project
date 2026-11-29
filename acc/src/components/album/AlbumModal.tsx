@@ -11,6 +11,7 @@ import UserAvatar from "@/components/ui/UserAvatar";
 import Link from "next/link";
 import { scoreColor, SCORE_COLORS } from "@/lib/score";
 import { apiFetch } from "@/lib/apiFetch";
+import { loginUrl } from "@/lib/loginRedirect";
 import { trackAlbumVisit, trackFeatureClick } from "@/lib/track";
 import StoryCardPreviewModal from "@/components/album/StoryCardPreviewModal";
 import AlbumEditModal from "@/components/album/AlbumEditModal";
@@ -178,7 +179,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
   const handleToggleLike = async (idx: number) => {
     if (!profile) {
       setShakingTrackIdx(idx);
-      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push("/login"));
+      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push(loginUrl()));
       setTimeout(() => setShakingTrackIdx(null), 420);
       return;
     }
@@ -205,7 +206,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
   const handleToggleLikeReview = async (reviewerId: string) => {
     if (!profile) {
       setShakingReviewId(reviewerId);
-      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push("/login"));
+      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push(loginUrl()));
       setTimeout(() => setShakingReviewId(null), 420);
       return;
     }
@@ -1384,7 +1385,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
               <p style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 8, lineHeight: 1.6 }}>
                 이 앨범을 내 기록에 담으려면<br />입문이 필요해요
               </p>
-              <Link href="/login" style={{ color: "var(--accent)", fontSize: 13, fontWeight: 600 }}>입문하기 →</Link>
+              <Link href="/login" onClick={(e) => { e.preventDefault(); router.push(loginUrl()); }} style={{ color: "var(--accent)", fontSize: 13, fontWeight: 600 }}>입문하기 →</Link>
             </div>
           )}
         </div>

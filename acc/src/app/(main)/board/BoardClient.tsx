@@ -1,5 +1,6 @@
 "use client";
 
+import { loginUrl } from "@/lib/loginRedirect";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
@@ -416,7 +417,7 @@ export default function BoardClient() {
           {!profile ? (
             <div style={{ textAlign: "center", padding: "16px 0" }}>
               <p style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 8 }}>로그인 후 문의를 남길 수 있어요</p>
-              <a href="/login" style={{ color: "var(--accent)", fontSize: 13 }}>입문하기 →</a>
+              <a href="/login" onClick={(e) => { e.preventDefault(); window.location.assign(loginUrl()); }} style={{ color: "var(--accent)", fontSize: 13 }}>입문하기 →</a>
             </div>
           ) : (
             <>

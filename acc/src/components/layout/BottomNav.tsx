@@ -9,6 +9,7 @@ import { useUsers } from "@/context/UsersContext";
 import { useNotifications } from "@/context/NotificationsContext";
 import UserAvatar from "@/components/ui/UserAvatar";
 import { trackTabClick } from "@/lib/track";
+import { loginUrl } from "@/lib/loginRedirect";
 
 const HomeIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -260,7 +261,11 @@ export default function BottomNav() {
                 aria-label={label}
                 aria-current={active ? "page" : undefined}
                 {...(tour ? { "data-tour": tour } : {})}
-                onClick={() => { handleTap(href); if (notifOpen) doCloseNotif(); trackTabClick(label); }}
+                onClick={(e) => {
+                  handleTap(href); if (notifOpen) doCloseNotif(); trackTabClick(label);
+                  // 로그인 탭: 로그인 후 지금 보던 화면으로 돌아오게 (헤더 "입장"과 동일)
+                  if (href === "/login") { e.preventDefault(); router.push(loginUrl()); }
+                }}
                 style={{ color: active ? "var(--accent)" : "var(--text)", transition: "color 0.15s", boxShadow: active ? "inset 0 2px 0 var(--accent)" : "none" }}
                 className="flex-1 flex flex-col items-center justify-center gap-1 py-3"
               >

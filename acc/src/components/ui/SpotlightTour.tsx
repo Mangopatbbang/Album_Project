@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { loginUrl } from "@/lib/loginRedirect";
 import { useAuth } from "@/context/AuthContext";
 
 const STORAGE_KEY = "acs_onboarding_v1";
@@ -609,7 +610,7 @@ export default function SpotlightTour() {
 
   const goLogin = () => {
     close();
-    router.push("/login");
+    router.push(loginUrl());
   };
 
   if (!open) return null;

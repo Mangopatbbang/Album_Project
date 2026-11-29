@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { useRouter } from "next/navigation";
+import { loginUrl } from "@/lib/loginRedirect";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
 export default function AuthSessionWatcher() {
@@ -23,7 +24,7 @@ export default function AuthSessionWatcher() {
       showToastWithAction(
         "세션이 만료됐어요. 다시 로그인해주세요.",
         "로그인 →",
-        () => router.push("/login"),
+        () => router.push(loginUrl()),
       );
     };
     window.addEventListener("auth:session-expired", handler);

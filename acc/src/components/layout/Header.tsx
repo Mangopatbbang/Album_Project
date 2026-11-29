@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
+import { loginUrl } from "@/lib/loginRedirect";
 import { useAuth } from "@/context/AuthContext";
 import { useUserAvatars } from "@/context/UserAvatarsContext";
 import { useUsers } from "@/context/UsersContext";
@@ -386,7 +387,7 @@ export default function Header() {
             </>
           )}
           {!loading && !profile && (
-            <Link href="/login" style={{ color: "var(--text-muted)", fontSize: 12 }}
+            <Link href="/login" onClick={(e) => { e.preventDefault(); router.push(loginUrl()); }} style={{ color: "var(--text-muted)", fontSize: 12 }}
               className="hidden sm:block hover:text-[var(--text)] transition-colors">
               입장
             </Link>

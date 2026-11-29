@@ -1,5 +1,6 @@
 "use client";
 
+import { nextFromLocation } from "@/lib/loginRedirect";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -163,7 +164,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (authLoading) return;
     if (profile || authUser) {
-      router.replace("/");
+      router.replace(nextFromLocation()); // 원래 보던 화면으로 (없으면 홈)
     }
   }, [authLoading, profile, authUser, router]);
 
@@ -188,7 +189,7 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      router.replace("/");
+      router.replace(nextFromLocation()); // 원래 보던 화면으로 (없으면 홈)
       router.refresh();
     } catch {
       setError("네트워크 오류가 발생했어요. 잠시 후 다시 시도해주세요.");
