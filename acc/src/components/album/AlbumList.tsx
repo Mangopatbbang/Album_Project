@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
 import AlbumCard from "./AlbumCard";
 import AlbumAddModal from "./AlbumAddModal";
 import { AlbumWithRatings } from "@/types";
@@ -13,6 +13,10 @@ import { trackSearch, trackFeatureClick } from "@/lib/track";
 import FilterSelect from "@/components/ui/FilterSelect";
 import AlbumFilterSheet from "./AlbumFilterSheet";
 import { useBlockedAction } from "@/hooks/useBlockedAction";
+import {
+  type AlbumFilters, ALBUMS_PATH, DEFAULT_FILTERS, isMySort, normalizeFilters, parseFilters, buildFilterQuery,
+  hasLoginOnlyFilters, stripLoginOnlyFilters, isOverlayHistoryEntry,
+} from "./albumFilterUrl";
 
 type Props = {
   initialAlbums: AlbumWithRatings[];
@@ -42,21 +46,19 @@ export default function AlbumList({
   initialNextOffset,
   genres,
 }: Props) {
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const { triggerBlock } = useBlockedAction();
   const { getUserById } = useUsers();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
 
-  // URL params로 초기 필터 지원
-  const urlSearch = searchParams.get("search") ?? "";
-  const urlGenre = searchParams.get("genre") ?? "";
-  const urlScore = searchParams.get("score") ? Number(searchParams.get("score")) : null;
-  const urlScoreUserId = searchParams.get("scoreUserId") ?? null;
+  // 필터는 전부 주소(URL)에 담긴다 — 첫 화면은 주소에서 복원 (albumFilterUrl.ts)
+  // useState 초기값으로만 쓰므로 첫 렌더에 한 번만 파싱
+  const [initialFilters] = useState(() => parseFilters(searchParams));
+  const initialQuery = buildFilterQuery(initialFilters);
 
   // URL 필터 있으면 서버 초기값(무필터) 대신 빈 상태로 시작 — 깜빡임 방지
-  const hasUrlFilters = !!(urlSearch || urlGenre || (urlScore && urlScoreUserId));
+  const hasUrlFilters = initialQuery !== "";
 
   const [albums, setAlbums] = useState<AlbumWithRatings[]>(hasUrlFilters ? [] : initialAlbums);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -67,13 +69,24 @@ export default function AlbumList({
   const [fetchError, setFetchError] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
 
-  const [search, setSearch] = useState(urlSearch);
-  const [genre, setGenre] = useState(urlGenre);
-  const [region, setRegion] = useState("");
-  const [sort, setSort] = useState("newest");
-  const [unrated, setUnrated] = useState(false);
-  const [myScore, setMyScore] = useState<number | null>(urlScore);
-  const [scoreUserId, setScoreUserId] = useState<string | null>(urlScoreUserId);
+  const [search, setSearch] = useState(initialFilters.search);
+  const [genre, setGenre] = useState(initialFilters.genre);
+  const [region, setRegion] = useState(initialFilters.region);
+  const [sort, setSort] = useState(initialFilters.sort);
+  const [unrated, setUnrated] = useState(initialFilters.unrated);
+  const [myScore, setMyScore] = useState<number | null>(initialFilters.myScore);
+  const [scoreUserId, setScoreUserId] = useState<string | null>(initialFilters.scoreUserId);
+  // 지금 화면의 필터 한 묶음 (핸들러는 여기서 바꿀 부분만 덮어써 commitFilters로 넘긴다)
+  const filters: AlbumFilters = { search, genre, region, sort, unrated, myScore, scoreUserId };
+  const filtersRef = useRef(filters);
+  useEffect(() => { filtersRef.current = filters; });
+  // 이 화면이 마지막으로 주소에 쓴 쿼리 — 주소가 이것과 다르면 바깥에서 바뀐 것 (탭 재클릭·장르 링크·뒤로가기)
+  const lastWrittenQueryRef = useRef(initialQuery);
+  // 모달·시트 위라 주소에 못 쓰고 미뤄둔 쿼리 — 원래 항목으로 돌아오면 반영
+  const pendingQueryRef = useRef<string | null>(null);
+  // 로그인 여부 (주소 반영 콜백에서 최신값 참조용)
+  const authRef = useRef({ loading: authLoading, loggedIn: !!profile });
+  useEffect(() => { authRef.current = { loading: authLoading, loggedIn: !!profile }; });
   const [filterLoading, setFilterLoading] = useState(hasUrlFilters);
   const [navigatingAlbumId, setNavigatingAlbumId] = useState<string | null>(null);
   const navigatingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,7 +145,7 @@ export default function AlbumList({
   );
 
   const handleFilter = useCallback(
-    async (newSearch: string, newGenre: string, newRegion: string, newSort: string, newUnrated: boolean, newMyScore: number | null, newScoreUserId?: string | null) => {
+    async (f: AlbumFilters) => {
       // 이전 진행 중인 요청 취소 (브라우저 connection slot 즉시 반환)
       fetchControllerRef.current?.abort();
       const controller = new AbortController();
@@ -142,8 +155,7 @@ export default function AlbumList({
       filterGenRef.current += 1;
 
       // 클라이언트 캐시 체크 — 모든 필터 조합 키 포함
-      const sid = newScoreUserId ?? scoreUserId ?? "";
-      const cacheKey = `${newSearch}|${newGenre}|${newRegion}|${newSort}|${newUnrated}|${newMyScore ?? ""}|${sid}`;
+      const cacheKey = `${f.search}|${f.genre}|${f.region}|${f.sort}|${f.unrated}|${f.myScore ?? ""}|${f.scoreUserId ?? ""}`;
       const cached = searchCacheRef.current.get(cacheKey);
       if (cached) {
         setAlbums(cached.items);
@@ -158,7 +170,7 @@ export default function AlbumList({
       setLoading(true);
       setFilterLoading(true);
       try {
-        const data = await fetchAlbums({ search: newSearch, genre: newGenre, region: newRegion, sort: newSort, unrated: newUnrated, myScore: newMyScore, scoreUserId: newScoreUserId ?? scoreUserId, signal: controller.signal });
+        const data = await fetchAlbums({ ...f, signal: controller.signal });
         if (controller.signal.aborted) return; // 취소된 요청 결과 무시
         setAlbums(data.items ?? []);
         setHasMore(data.hasMore ?? false);
@@ -186,7 +198,7 @@ export default function AlbumList({
         }
       }
     },
-    [fetchAlbums, region, scoreUserId]
+    [fetchAlbums]
   );
 
   const handleLoadMore = useCallback(async () => {
@@ -215,17 +227,104 @@ export default function AlbumList({
     }
   }, [hasMore, loading, fetchAlbums, search, genre, region, sort, unrated, myScore, scoreUserId, nextOffset]);
 
-  // URL params에 초기 필터 적용
+  // ── 필터 ↔ 주소 동기화 ──
+  // 필터를 바꿀 때마다 주소를 "교체"(replaceState) — 뒤로가기 기록은 쌓지 않고, 서버 왕복도 없다.
+  // 모달·시트가 쌓은 히스토리 항목 위에서는 쓰지 않고 미뤄뒀다가, 원래 항목으로 돌아오면 반영
+  // (시트 안에서 바꾼 필터가 시트를 닫는 순간 옛 주소로 되돌아가지 않게).
+  const writeFilterUrl = useCallback((f: AlbumFilters) => {
+    const q = buildFilterQuery(f);
+    if (window.location.pathname !== ALBUMS_PATH || isOverlayHistoryEntry(window.history.state)) {
+      pendingQueryRef.current = q;
+      return;
+    }
+    pendingQueryRef.current = null;
+    lastWrittenQueryRef.current = q;
+    const url = q ? `${ALBUMS_PATH}?${q}` : ALBUMS_PATH;
+    if (window.location.pathname + window.location.search !== url) {
+      // Next 내부 키(__NA 등)는 빼고 넘긴다 — 들어 있으면 Next가 "자기 호출"로 보고 라우터 주소 동기화를 건너뜀
+      // (빠진 키는 Next가 현재 항목에서 다시 복사해 넣음)
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { __NA, __PRIVATE_NEXTJS_INTERNALS_TREE, ...rest } = (window.history.state ?? {}) as Record<string, unknown>;
+      window.history.replaceState(Object.keys(rest).length ? rest : null, "", url);
+    }
+  }, []);
+
+  /** 필터 확정: 화면 상태 + 목록 조회 + 주소. 모든 필터 변경은 여기로 */
+  const commitFilters = useCallback((next: AlbumFilters, opts: { writeUrl?: boolean } = {}) => {
+    const f = normalizeFilters(next);
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; } // 대기 중인 검색 반영은 f에 이미 포함
+    setSearch(f.search);
+    setGenre(f.genre);
+    setRegion(f.region);
+    setSort(f.sort);
+    setUnrated(f.unrated);
+    setMyScore(f.myScore);
+    setScoreUserId(f.scoreUserId);
+    filtersRef.current = f;
+    handleFilter(f);
+    if (opts.writeUrl !== false) writeFilterUrl(f);
+  }, [handleFilter, writeFilterUrl]);
+
+  /** 주소가 바뀌었을 때(이 화면이 쓴 게 아닐 때) 화면을 주소에 맞춘다 */
+  const reconcileWithUrl = useCallback(() => {
+    if (window.location.pathname !== ALBUMS_PATH) return; // 앨범 모달이 위에 떠 있는 동안 등
+    if (isOverlayHistoryEntry(window.history.state)) return;
+    const incoming = parseFilters(new URLSearchParams(window.location.search));
+    const incomingQuery = buildFilterQuery(incoming);
+    if (incomingQuery === lastWrittenQueryRef.current) {
+      // 원래 항목으로 돌아옴 — 모달·시트 위에서 바꾼 필터가 있으면 이제 주소에 반영
+      if (pendingQueryRef.current !== null) writeFilterUrl(filtersRef.current);
+      return;
+    }
+    // 바깥에서 바뀜: 음반고 탭 재클릭(→ 새로 시작), 앨범 모달의 장르 링크, 뒤로가기 등
+    pendingQueryRef.current = null;
+    lastWrittenQueryRef.current = incomingQuery;
+    // 비로그인으로 확정된 상태면 로그인 전용 필터는 조용히 빼고 주소도 맞춘다
+    const { loading, loggedIn } = authRef.current;
+    if (!loading && !loggedIn && hasLoginOnlyFilters(incoming)) {
+      commitFilters(stripLoginOnlyFilters(incoming));
+      return;
+    }
+    commitFilters(incoming, { writeUrl: false });
+  }, [commitFilters, writeFilterUrl]);
+
   useEffect(() => {
-    if (urlSearch) {
-      handleFilter(urlSearch, "", "", "newest", false, null);
-    } else if (urlGenre) {
-      handleFilter("", urlGenre, "", "newest", false, null);
-    } else if (urlScore && urlScoreUserId) {
-      handleFilter("", "", "", "newest", false, urlScore, urlScoreUserId);
+    reconcileWithUrl();
+  }, [searchParams, reconcileWithUrl]);
+
+  // 시트·모달이 같은 주소의 히스토리 항목을 닫을 땐 searchParams가 안 바뀜 → popstate로 직접 확인
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const onPop = () => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => reconcileWithUrl(), 0); // 라우터가 popstate를 먼저 처리하게
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (t) clearTimeout(t);
+    };
+  }, [reconcileWithUrl]);
+
+  // 첫 조회 + 로그인 전용 필터 처리
+  // 미청음·내 점수·내 평점 정렬은 로그인 여부가 확정될 때까지 기다렸다가, 비로그인이면 그 필터만 조용히 뺀다
+  // (로그아웃했을 때도 같은 처리)
+  const initialFetchDoneRef = useRef(false);
+  useEffect(() => {
+    const f = filtersRef.current;
+    const needsLogin = hasLoginOnlyFilters(f);
+    if (needsLogin && authLoading) return;
+    if (needsLogin && !profile) {
+      initialFetchDoneRef.current = true;
+      commitFilters(stripLoginOnlyFilters(f));
+      return;
+    }
+    if (!initialFetchDoneRef.current) {
+      initialFetchDoneRef.current = true;
+      if (buildFilterQuery(f) !== "") handleFilter(f);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [authLoading, profile?.id]);
 
   // 무한 스크롤: sentinel이 뷰포트에 들어오면 자동 로드
   useEffect(() => {
@@ -250,15 +349,6 @@ export default function AlbumList({
     }
   }, [pathname]);
 
-  // bfcache로 복원될 때 검색어 초기화
-  useEffect(() => {
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) setSearch("");
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
-
   // 로그인/로그아웃 시 캐시 초기화 (사용자별 필터 결과 오염 방지)
   useEffect(() => {
     searchCacheRef.current.clear();
@@ -272,7 +362,7 @@ export default function AlbumList({
       searchCacheRef.current.clear();
       if (albumAddedRef.current) {
         albumAddedRef.current = false;
-        handleFilter(search, genre, region, sort, unrated, myScore);
+        handleFilter(filtersRef.current);
       }
     }
     prevShowAddModalRef.current = showAddModal;
@@ -314,70 +404,69 @@ export default function AlbumList({
     setSearch(val);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      handleFilter(val, genre, region, sort, unrated, myScore);
-      const q = new URLSearchParams();
-      if (val) q.set("search", val);
-      router.replace(q.toString() ? `${pathname}?${q.toString()}` : pathname, { scroll: false });
+      // 300ms 사이 다른 필터를 바꿨으면 그쪽 commit이 이 타이머를 이미 취소함 → 여기선 항상 최신 필터 기준
+      commitFilters({ ...filtersRef.current, search: val });
     }, 300);
   };
 
   const handleGenreChange = (val: string) => {
     const next = genre === val ? "" : val;
-    setGenre(next);
     trackFeatureClick("음반고_장르필터", next || "전체");
     window.scrollTo(0, 0);
-    handleFilter(search, next, region, sort, unrated, myScore);
+    commitFilters({ ...filters, genre: next });
   };
 
   const handleRegionChange = (val: string) => {
     const next = region === val ? "" : val;
-    setRegion(next);
     trackFeatureClick("음반고_지역필터", next || "전체");
     window.scrollTo(0, 0);
-    handleFilter(search, genre, next, sort, unrated, myScore);
+    commitFilters({ ...filters, region: next });
   };
 
   const handleSortChange = (val: string) => {
-    setSort(val);
-    // my_desc/my_asc 정렬과 myScore(점수 필터)는 API에서 충돌 → 동시 선택 방지
-    const nextMyScore = (val === "my_desc" || val === "my_asc") && myScore !== null ? null : myScore;
-    if (nextMyScore !== myScore) { setMyScore(null); setScoreUserId(null); }
+    // 내 평점 정렬은 점수 필터·미청음과 API에서 충돌 → 방금 고른 정렬을 우선하고 나머지를 해제
+    const mine = isMySort(val);
     window.scrollTo(0, 0);
-    handleFilter(search, genre, region, val, unrated, nextMyScore);
+    commitFilters({
+      ...filters,
+      sort: val,
+      myScore: mine ? null : myScore,
+      scoreUserId: mine ? null : scoreUserId,
+      unrated: mine ? false : unrated,
+    });
   };
 
   const handleUnratedToggle = () => {
     const next = !unrated;
-    const nextSort = next && (sort === "my_desc" || sort === "my_asc") ? "newest" : sort;
-    setUnrated(next);
     trackFeatureClick("음반고_미청음", next ? "켜짐" : "꺼짐");
-    if (next) setMyScore(null);
-    if (nextSort !== sort) setSort(nextSort);
     window.scrollTo(0, 0);
-    handleFilter(search, genre, region, nextSort, next, null);
+    // 켜면 점수 필터 해제 · 내 평점 정렬은 normalizeFilters가 기본 정렬로
+    commitFilters({
+      ...filters,
+      unrated: next,
+      myScore: next ? null : myScore,
+      scoreUserId: next ? null : scoreUserId,
+    });
+  };
+
+  /** 점수 필터 설정/해제 — 남의 점수 필터를 보던 중이면 그 유저 기준 유지 */
+  const applyScoreFilter = (score: number | null) => {
+    window.scrollTo(0, 0);
+    // 미청음 해제 · 내 평점 정렬은 normalizeFilters가 기본 정렬로 (API 충돌 방지)
+    commitFilters({ ...filters, unrated: false, myScore: score, scoreUserId: score === null ? null : scoreUserId });
   };
 
   const handleScoreFilter = (score: number) => {
-    const next = myScore === score ? null : score;
-    setMyScore(next);
-    if (next === null) setScoreUserId(null);
-    setUnrated(false);
-    // my_desc/my_asc 정렬 중에 점수 필터 선택 시 정렬 리셋 (API 충돌 방지)
-    const nextSort = next !== null && (sort === "my_desc" || sort === "my_asc") ? "newest" : sort;
-    if (nextSort !== sort) setSort(nextSort);
-    window.scrollTo(0, 0);
-    handleFilter(search, genre, region, nextSort, false, next, next === null ? null : scoreUserId);
+    applyScoreFilter(myScore === score ? null : score);
   };
 
   const handleReset = () => {
-    setGenre("");
-    setRegion("");
-    setSort("newest");
-    setUnrated(false);
-    setMyScore(null);
-    setScoreUserId(null);
-    handleFilter(search, "", "", "newest", false, null, null);
-    if (scoreUserId) router.replace(pathname, { scroll: false });
+    // 검색어는 유지, 나머지 필터만 초기화
+    commitFilters({ ...DEFAULT_FILTERS, search });
+  };
+
+  const clearScoreFilter = () => {
+    commitFilters({ ...filters, myScore: null, scoreUserId: null });
   };
 
   type Chip = { key: string; label: string; onRemove: () => void };
@@ -391,12 +480,7 @@ export default function AlbumList({
       label: scoreUserId
         ? `${getUserById(scoreUserId)?.display_name ?? scoreUserId}님의 ${myScore}점`
         : `내 ${myScore}점`,
-      onRemove: () => {
-        setMyScore(null);
-        setScoreUserId(null);
-        handleFilter(search, genre, region, sort, unrated, null, null);
-        if (scoreUserId) router.replace(pathname, { scroll: false });
-      },
+      onRemove: clearScoreFilter,
     }] : []),
   ];
 
@@ -633,11 +717,7 @@ return (
                 <FilterSelect
                   value={myScore ?? ""}
                   onChange={(v) => {
-                    const val = v ? Number(v) : null;
-                    setMyScore(val);
-                    if (!val) setScoreUserId(null);
-                    setUnrated(false);
-                    handleFilter(search, genre, region, sort, false, val, val === null ? null : scoreUserId);
+                    applyScoreFilter(v ? Number(v) : null);
                   }}
                   options={[
                     { value: "", label: "내 평점" },
@@ -668,12 +748,7 @@ return (
             }}>
               {scoreUser?.display_name ?? scoreUserId}님의 {myScore}점 앨범
               <button
-                onClick={() => {
-                  setMyScore(null);
-                  setScoreUserId(null);
-                  handleFilter(search, genre, region, sort, unrated, null, null);
-                  router.replace(pathname, { scroll: false });
-                }}
+                onClick={clearScoreFilter}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "var(--accent)", fontSize: 14, lineHeight: 1, padding: 0, display: "flex", alignItems: "center" }}
               >
                 ✕
@@ -705,7 +780,7 @@ return (
         <div className="text-center py-10 sm:py-20 flex flex-col items-center gap-3">
           <p style={{ color: "var(--text-muted)", fontSize: 13 }}>불러오지 못했어요</p>
           <button
-            onClick={() => handleFilter(search, genre, region, sort, unrated, myScore)}
+            onClick={() => handleFilter(filters)}
             style={{
               backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-sub)",
               borderRadius: 6, padding: "7px 16px", fontSize: 13, cursor: "pointer",
