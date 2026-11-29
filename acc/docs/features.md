@@ -56,6 +56,8 @@
 | 지역 필터 | `AlbumList.tsx` + `FilterSelect.tsx` | 국내 / 해외 |
 | 정렬 | `AlbumList.tsx` + `FilterSelect.tsx` | 최신 입고·오래된 순·발매일·평균 점수 높은/낮은·제목·내 점수 등 9가지 |
 | 미평가 필터 | `AlbumList.tsx` | 아직 점수를 안 준 앨범만 표시 (로그인 필요) |
+| 점수 필터 | `AlbumList.tsx` | 내 점수(로그인 필요) 또는 프로필 점수 분포에서 들어온 남의 점수 (`?score=N&scoreUserId=`) |
+| 필터 주소 유지 | `AlbumList.tsx` + `albumFilterUrl.ts` | 모든 필터를 주소에 담음(`search`·`genre`·`region`·`sort`·`unrated=1`·`score`·`scoreUserId`, 기본값 생략) → 다른 화면 갔다 뒤로 오면 그대로 복원. 바꿀 땐 주소 교체(뒤로가기 기록 안 쌓임). 음반고 탭 재클릭 = 새로 시작. 로그인 전용 필터가 든 주소를 비로그인으로 열면 그 필터만 조용히 제외. 모달·필터 시트 위에서 바꾼 필터는 닫힌 뒤 주소에 반영 |
 | 앨범 카드 | `AlbumCard.tsx` | 커버 이미지, Glow 효과(7·8점), 점수 컬러 배지, 국내/해외 뱃지, 장르 뱃지 (더블클릭 중복 오픈 방지) |
 | 앨범 추가 | `AlbumAddModal.tsx` | Spotify 검색 → 후보 선택 → DB 저장 (로그인 필요) |
 | 랜덤 버튼 | `RandomButton.tsx` | 회전 애니메이션 + 미평가 앨범 랜덤 이동 |
@@ -303,6 +305,7 @@ Supabase Auth 기반의 이메일/비밀번호 인증을 사용한다. 로그인
 |------|------|
 | 이메일/비밀번호 회원가입 | Supabase Auth + users 테이블 레코드 생성 |
 | 로그인 | JWT 발급, AuthContext 전역 상태 |
+| 로그인 후 원래 화면 복귀 | 로그인으로 보내는 곳(앨범 모달·로그인 유도 토스트·세션 만료·헤더 입장·하단 로그인 탭·게시판·투어)이 현재 위치를 `/login?next=`로 넘기고, 로그인 성공(또는 이미 로그인 상태) 시 그 위치로 복귀. `lib/loginRedirect.ts` `safeNext` — 사이트 내부 경로만 허용(외부 사이트·`//`·인증 페이지는 홈으로). 회원가입은 기존대로 `/?welcome=1` |
 | 비로그인 제한 | 평점·한줄평·댓글·추가 등 쓰기 작업 차단 |
 | admin 권한 | `users.role = "admin"` 확인, 어드민 API 보호 |
 | 밴 처리 | `banned_at` (영구) / `ban_until` (임시) 확인 후 쓰기 차단 |
