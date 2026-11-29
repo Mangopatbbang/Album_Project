@@ -525,7 +525,13 @@ SSR 이후 React 하이드레이션 전에 이미지가 먼저 로드되면 `onL
 - 마이그레이션 데이터 오염(spotify_id 중복 9쌍, 2026-04) 재확인 → 중복 0건, 해결 확인
 - **보안: Next.js 16.2.1 → 16.4.6** (정확 고정). 16.2.1에 인증 없는 RCE 등 critical 6건 — 16.2.x 패치(16.2.12)로는 RCE 미해결이라 마이너 업그레이드. `npm audit` 0건. 16.3~16.4 변경 검토(Partial Prefetching은 cacheComponents 전용·미사용 / agentRules 기본 ON). 새 경고: Edge Runtime deprecated(`@modal/(.)album/[id]`, 백로그)
 - ESLint 도입 (eslint 9 + eslint-config-next 16.4.6, flat config, `npm run lint`) — 첫 실행 에러 86 / 경고 17 (미수정, 백로그)
-- Spotify 인라인 SVG 4곳(AlbumAddModal·ArtistModal) → SpotifyIcon: 어드민 옛 별칭 목록 UI 잔재(통합 아티스트 테이블로 대체, 86줄), 값 안 쓰는 컨텍스트 훅 구독(ArtistModal·AlbumAddModal·SoundCloudAddModal), 미사용 import·변수
+- Spotify 인라인 SVG 4곳(AlbumAddModal·ArtistModal) → SpotifyIcon
+
+### 2026-11-29 — 로그인 무한 로딩 수정
+
+- 증상: 우측 상단 닉네임 대신 로딩 점 3개가 계속됨 (간헐, 토큰 만료 후 페이지 열 때)
+- 원인: `AuthContext`가 Supabase `onAuthStateChange` **async 콜백** 안에서 프로필 DB 조회를 await — Supabase는 세션 복구 시 인증 잠금을 쥔 채 콜백을 기다리고, DB 조회(getSession)는 같은 잠금을 기다려 교착 (Supabase 공식 deprecated 경고 패턴)
+- 수정: 처리 로직은 그대로 `handleAuthEvent`로 옮기고 콜백은 `setTimeout(0)`으로 잠금 밖에서 실행. 동반 수정 — 로그아웃 시 진행 중 프로필 조회 무효화(seq), `refreshProfile` 완료 시 로딩 해제(가입 직후 고착 방지): 어드민 옛 별칭 목록 UI 잔재(통합 아티스트 테이블로 대체, 86줄), 값 안 쓰는 컨텍스트 훅 구독(ArtistModal·AlbumAddModal·SoundCloudAddModal), 미사용 import·변수
 
 ---
 
