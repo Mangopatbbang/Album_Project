@@ -59,10 +59,10 @@
 | 점수 필터 | `AlbumList.tsx` | 내 점수(로그인 필요) 또는 프로필 점수 분포에서 들어온 남의 점수 (`?score=N&scoreUserId=`) |
 | 필터 주소 유지 | `AlbumList.tsx` + `albumFilterUrl.ts` | 모든 필터를 주소에 담음(`search`·`genre`·`region`·`sort`·`unrated=1`·`score`·`scoreUserId`, 기본값 생략) → 다른 화면 갔다 뒤로 오면 그대로 복원. 바꿀 땐 주소 교체(뒤로가기 기록 안 쌓임). 음반고 탭 재클릭 = 새로 시작. 로그인 전용 필터가 든 주소를 비로그인으로 열면 그 필터만 조용히 제외. 모달·필터 시트 위에서 바꾼 필터는 닫힌 뒤 주소에 반영 |
 | 앨범 카드 | `AlbumCard.tsx` | 커버 이미지, Glow 효과(7·8점), 점수 컬러 배지, 국내/해외 뱃지, 장르 뱃지 (더블클릭 중복 오픈 방지) |
-| 앨범 추가 | `AlbumAddModal.tsx` | Spotify 검색 → 후보 선택 → DB 저장 (로그인 필요) |
+| 앨범 추가 | `AlbumAddModal.tsx` | Spotify 검색 → 후보 선택 → DB 저장 (로그인 필요). 장르·지역·점수·한줄평(또는 직접 적은 커버·수록곡)을 입력한 뒤 닫으려 하면 확인창 (✕·취소·배경·ESC·뒤로가기 공통). 후보 전체 팝업·SoundCloud 입고는 ESC·뒤로가기 시 그 창만 닫힘 |
 | 랜덤 버튼 | `RandomButton.tsx` | 회전 애니메이션 + 미평가 앨범 랜덤 이동 |
 | FloatingActions | `FloatingActions.tsx` | 앨범 추가 + 랜덤 플로팅 버튼 |
-| 앨범 모달 | `AlbumModal.tsx` | 클릭 시 슬라이드업(모바일)/fadeIn(데스크탑) 상세 모달 |
+| 앨범 모달 | `AlbumModal.tsx` | 클릭 시 슬라이드업(모바일)/fadeIn(데스크탑) 상세 모달. ESC·뒤로가기·✕는 맨 위 창 하나만 닫음(오버레이 스택), 작성 중이면 확인창 |
 | Intercepting Route | `@modal/(.)album/[id]/` | URL 직접 접근 vs 네비게이션 클릭 분기 (모달 vs 전체 페이지) |
 
 ---

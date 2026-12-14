@@ -132,6 +132,12 @@ page.tsx (서버 컴포넌트)
         - 필터, 정렬, 모달 상태 관리
 ```
 
+### 모달·시트·팝업 (오버레이 스택)
+
+모든 오버레이는 `src/lib/overlayStack.ts`에 레이어로 등록한다 — ESC·뒤로가기는 **맨 위 하나만** 닫는다.
+직접 `history.pushState`·`popstate`·ESC 리스너를 만들지 말고 `useOverlayLayer` / `useGuardedOverlayLayer`(입력 보호)를 쓴다.
+레이어 안에서 다른 페이지로 갈 땐 `leaveOverlaysThen` 또는 `OverlayLink`. 설계·규칙: `docs/refactor/overlay-stack.md`
+
 ---
 
 ## 주요 서비스 흐름
