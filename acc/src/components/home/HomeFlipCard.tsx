@@ -131,7 +131,7 @@ function HomeWatchlistBack({ userId }: { userId: string }) {
       </div>
 
       {selectedAlbum && (
-        <AlbumModal album={selectedAlbum} onClose={() => setSelectedAlbum(null)} source="home_watchlist" handleHistory />
+        <AlbumModal album={selectedAlbum} onClose={() => setSelectedAlbum(null)} source="home_watchlist" />
       )}
     </>
   );

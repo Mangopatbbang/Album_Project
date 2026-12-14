@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { useUsers } from "@/context/UsersContext";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/apiFetch";
 import { useToast } from "@/components/ui/Toast";
 import FilterSelect from "@/components/ui/FilterSelect";
 import { openTutorial, RULES_PAGE_INDEX } from "@/components/ui/TutorialModal";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 const REASONS = [
   "비매너 행동",
@@ -34,24 +35,12 @@ export default function ReportModal({ onClose, defaultUserId, defaultDetail }: P
 
   const closingRef = useRef(false);
 
-  useEffect(() => {
-    const doClose = () => {
-      if (closingRef.current) return;
-      closingRef.current = true;
-      onClose();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doClose(); };
-    document.addEventListener("keydown", onKey);
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = (e: PopStateEvent) => { if (!e.state?.modalOpen) doClose(); };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    onClose();
+  });
 
   const otherUsers = users.filter((u) => u.id !== profile?.id);
 

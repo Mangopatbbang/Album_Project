@@ -4,6 +4,7 @@ import { useRef, useState, useEffect } from "react";
 import StoryCard from "@/components/album/StoryCard";
 import { captureToBlob, downloadBlob } from "@/lib/capture";
 import { useToast } from "@/components/ui/Toast";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type Props = {
   title: string;
@@ -17,6 +18,8 @@ type Props = {
   spotifyId?: string | null;
   likedTracks?: { index: number; name: string }[];
   onClose: () => void;
+  /** 앨범 모달 위에 뜨도록 앨범 모달 기준으로 받음 (기본 200 — 기존 값) */
+  zIndex?: number;
 };
 
 export default function StoryCardPreviewModal({
@@ -31,6 +34,7 @@ export default function StoryCardPreviewModal({
   spotifyId,
   likedTracks,
   onClose,
+  zIndex = 200,
 }: Props) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -42,6 +46,12 @@ export default function StoryCardPreviewModal({
   const [useAvgScore, setUseAvgScore] = useState(false);
   const [cardScale, setCardScale] = useState(1);
   const { showToast } = useToast();
+
+  // ESC·뒤로가기: 미리보기만 닫힘 (오버레이 스택). 이미지 만드는 중엔 닫지 않음 (배경 클릭과 동일)
+  useOverlayLayer(true, () => {
+    if (capturing) return false;
+    onClose();
+  });
 
   useEffect(() => {
     const update = () => {
@@ -137,7 +147,7 @@ export default function StoryCardPreviewModal({
         position: "fixed",
         inset: 0,
         backgroundColor: "rgba(0,0,0,0.90)",
-        zIndex: 200,
+        zIndex,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -163,7 +173,7 @@ export default function StoryCardPreviewModal({
           cursor: "pointer",
           lineHeight: 1,
           padding: 10,
-          zIndex: 201,
+          zIndex: zIndex + 1,
         }}
       >
         ✕

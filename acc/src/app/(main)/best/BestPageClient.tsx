@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import AlbumModal from "@/components/album/AlbumModal";
 import ArtistModal from "@/components/album/ArtistModal";
@@ -11,6 +11,7 @@ import SpotifyAttribution from "@/components/ui/SpotifyAttribution";
 import { GENRE_COLOR } from "@/lib/bio";
 import FilterSelect from "@/components/ui/FilterSelect";
 import { trackFeatureClick } from "@/lib/track";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 const TOP_N = 5;
 const MEDAL = ["🥇", "🥈", "🥉"];
@@ -43,24 +44,12 @@ function SectionPopup({
   onArtistClick: (artist: { name: string; display: string }) => void;
 }) {
   const closingRef = useRef(false);
-  useEffect(() => {
-    const doClose = () => {
-      if (closingRef.current) return;
-      closingRef.current = true;
-      onClose();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doClose(); };
-    document.addEventListener("keydown", onKey);
-    window.history.pushState({ popupOpen: true }, "");
-    const onPop = () => doClose();
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.popupOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    onClose();
+  });
 
   return (
     <div
@@ -108,7 +97,7 @@ function SectionPopup({
           {list.map((album, idx) => (
             <div
               key={album.id}
-              onClick={() => { onClose(); onAlbumClick(album); }}
+              onClick={() => onAlbumClick(album)}
               style={{
                 display: "flex", alignItems: "center", gap: 12,
                 padding: "10px 24px", minHeight: 44,
@@ -138,7 +127,7 @@ function SectionPopup({
                 </p>
                 <p style={{ color: "var(--text-muted)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   <span
-                    onClick={(e) => { e.stopPropagation(); onClose(); onArtistClick({ name: album.artist, display: album.artist_display ?? album.artist }); }}
+                    onClick={(e) => { e.stopPropagation(); onArtistClick({ name: album.artist, display: album.artist_display ?? album.artist }); }}
                     style={{ cursor: "pointer" }}
                     className="hover:underline"
                   >
@@ -350,24 +339,12 @@ function ArtistPopup({
   const [sort, setSort] = useState<"count" | "avg">("count");
   const closingRef = useRef(false);
 
-  useEffect(() => {
-    const doClose = () => {
-      if (closingRef.current) return;
-      closingRef.current = true;
-      onClose();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doClose(); };
-    document.addEventListener("keydown", onKey);
-    window.history.pushState({ popupOpen: true }, "");
-    const onPop = () => doClose();
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.popupOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    onClose();
+  });
 
   const sorted = useMemo(() => {
     return [...data].sort(([, a], [, b]) => {
@@ -443,7 +420,7 @@ function ArtistPopup({
               key={artist}
               artist={artist}
               list={list}
-              onArtistClick={(a) => { onClose(); onArtistClick(a); }}
+              onArtistClick={onArtistClick}
             />
           ))}
         </div>
@@ -1172,7 +1149,7 @@ export default function BestPageClient({
           album={toAlbumWithRatings(selectedAlbum)}
           onClose={() => setSelectedAlbum(null)}
           source="best"
-          handleHistory
+          zIndex={300} // 전체 보기·아티스트 팝업(200) 위에 쌓임
         />
       )}
 
@@ -1182,6 +1159,7 @@ export default function BestPageClient({
           artistName={artistModal.name}
           displayName={artistModal.display}
           onClose={() => setArtistModal(null)}
+          zIndex={300}
           onAlbumClick={(album) => {
             setArtistModal(null);
             setSelectedAlbum({
@@ -1200,7 +1178,6 @@ export default function BestPageClient({
             });
           }}
           source="best"
-          handleHistory
         />
       )}
     </>

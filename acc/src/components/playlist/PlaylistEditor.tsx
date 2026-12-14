@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/apiFetch";
+import { useGuardedOverlayLayer } from "@/lib/overlayStack";
 
 type Album = {
   id: string;
@@ -37,8 +38,6 @@ export default function PlaylistEditor({ onClose, onSaved }: Props) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
-  const entriesRef = useRef(entries);
-  useEffect(() => { entriesRef.current = entries; });
   const closingRef = useRef(false);
 
   const today = new Date();
@@ -46,37 +45,19 @@ export default function PlaylistEditor({ onClose, onSaved }: Props) {
   const [title, setTitle] = useState(`${dateStr} 기록`);
   const [isPublic, setIsPublic] = useState(true);
 
-  const handleClose = () => {
-    if (entries.length > 0) { setShowCloseConfirm(true); return; }
-    onClose();
-  };
-
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
-    document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries.length]);
-
-  useEffect(() => {
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => {
-      if (closingRef.current) return;
-      if (entriesRef.current.length > 0) {
-        setShowCloseConfirm(true);
-      } else {
-        closingRef.current = true;
-        onClose();
-      }
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
+
+  // ✕·배경·취소·ESC·뒤로가기: 오버레이 스택 + 입력 보호 (앨범을 담았으면 확인창 — 기존 동작 유지)
+  // 확인창 위 ESC → 확인창만 닫힘 / 뒤로가기 → 확인창 취소 (기존엔 뒤로가기로 확인창이 뜬 뒤 취소하면 히스토리 항목이 사라졌음)
+  const handleClose = useGuardedOverlayLayer(true, {
+    isDirty: () => !closingRef.current && entries.length > 0,
+    close: () => { closingRef.current = true; onClose(); },
+    confirmOpen: showCloseConfirm,
+    setConfirmOpen: setShowCloseConfirm,
+  });
 
   useEffect(() => {
     return () => {

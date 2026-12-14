@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { apiFetch } from "@/lib/apiFetch";
 import FilterSelect from "@/components/ui/FilterSelect";
+import CloseConfirmBox from "@/components/ui/CloseConfirmBox";
+import { useOverlayLayer, useGuardedOverlayLayer } from "@/lib/overlayStack";
 
 const GENRES = [
   "Hip-Hop", "R&B", "Pop", "Rock",
@@ -44,6 +46,8 @@ type Props = {
   onClose: () => void;
   onSaved: () => void;
   isAdmin?: boolean;
+  /** 앨범 모달 위에 뜨도록 앨범 모달 기준으로 받음 (기본 200 — 기존 값) */
+  zIndex?: number;
 };
 
 function CandidateItem({ c, selected, onSelect }: { c: SpotifyCandidate; selected: SpotifyCandidate | null; onSelect: (c: SpotifyCandidate) => void }) {
@@ -75,7 +79,7 @@ function CandidateItem({ c, selected, onSelect }: { c: SpotifyCandidate; selecte
   );
 }
 
-export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Props) {
+export default function AlbumEditModal({ album, onClose, onSaved, isAdmin, zIndex = 200 }: Props) {
   const { showToast } = useToast();
   const [title, setTitle] = useState(album.title);
   const [artist, setArtist] = useState(album.artist);
@@ -111,10 +115,30 @@ export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Pro
       .catch(() => {});
   }, [album.artist]);
 
+  // 실제로 바꾼 값이 있는지 (입력 보호 — 없으면 확인 없이 닫힘)
+  const isDirty =
+    title !== album.title || artist !== album.artist ||
+    extraArtists !== (album.extra_artists ?? "") ||
+    releaseDate !== (album.release_date ?? album.year ?? "") ||
+    genre !== (album.genre ?? "") || region !== (album.region ?? "") ||
+    coverUrl !== (album.cover_url ?? "") || tracklist !== (album.tracklist ?? "") ||
+    useVariant !== (album.use_artist_variant ?? false) || selectedCandidate !== null;
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+
+  // ✕·취소·배경·ESC·뒤로가기: 오버레이 스택 — 앨범 모달 위 레이어라 이 창만 닫힘 (docs/refactor/overlay-stack.md)
+  // 바꾼 값이 있으면 확인창 → 확인창 위 ESC는 확인창만, 뒤로가기는 확인창 취소
+  const attemptClose = useGuardedOverlayLayer(true, {
+    isDirty: () => isDirty && !saving,
+    close: onClose,
+    confirmOpen: showCloseConfirm,
+    setConfirmOpen: setShowCloseConfirm,
+  });
+  // 후보 전체 팝업: ESC·뒤로가기 → 팝업만 닫힘
+  useOverlayLayer(showCandidatePopup, () => { setShowCandidatePopup(false); });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { onClose(); return; }
-      // 모달 열려있을 때 포커스가 input/textarea 밖에서 Backspace 누르면 브라우저 뒤로가기 방지
+      // 모달 열려있을 때 포커스가 input/textarea 밖에서 Backspace 누르면 브라우저 뒤로가기 방지 (ESC는 위 스택이 처리)
       if (e.key === "Backspace") {
         const tag = (e.target as HTMLElement).tagName;
         if (tag !== "INPUT" && tag !== "TEXTAREA") e.preventDefault();
@@ -254,10 +278,10 @@ export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Pro
     <div
       ref={backdropRef}
       onMouseDown={(e) => { mouseDownOnBackdrop.current = e.target === backdropRef.current; }}
-      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) onClose(); mouseDownOnBackdrop.current = false; }}
+      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) attemptClose(); mouseDownOnBackdrop.current = false; }}
       style={{
         position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.75)",
-        zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex, display: "flex", alignItems: "center", justifyContent: "center",
         padding: 16,
       }}
     >
@@ -269,7 +293,7 @@ export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Pro
         {/* 헤더 */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <p style={{ color: "var(--text)", fontWeight: 700, fontSize: 18 }}>앨범 수정</p>
-          <button onClick={onClose} style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer", fontSize: 20 }} className="touch-target">✕</button>
+          <button onClick={() => { attemptClose(); }} style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer", fontSize: 20 }} className="touch-target">✕</button>
         </div>
 
         {/* 제목 + 아티스트 + 검색 */}
@@ -421,7 +445,7 @@ export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Pro
           {showCandidatePopup && (
             <div
               onClick={() => setShowCandidatePopup(false)}
-              style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.75)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+              style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.75)", zIndex: zIndex + 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -515,8 +539,12 @@ export default function AlbumEditModal({ album, onClose, onSaved, isAdmin }: Pro
 
         {error && <p style={{ color: "var(--error)", fontSize: 12 }}>{error}</p>}
 
+        {showCloseConfirm && (
+          <CloseConfirmBox onConfirm={() => { setShowCloseConfirm(false); onClose(); }} onCancel={() => setShowCloseConfirm(false)} message="수정한 내용이 저장되지 않아요. 닫을까요?" />
+        )}
+
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button onClick={onClose} style={{
+          <button onClick={() => { attemptClose(); }} style={{
             backgroundColor: "transparent", border: "1px solid var(--border)",
             color: "var(--text)", borderRadius: 6, padding: "8px 20px", fontSize: 13, cursor: "pointer",
           }}>취소</button>

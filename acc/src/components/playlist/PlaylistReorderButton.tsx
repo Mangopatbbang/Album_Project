@@ -19,6 +19,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type Entry = { id: string; title: string; artist: string; coverUrl: string | null };
 
@@ -72,6 +73,8 @@ type Props = {
 export default function PlaylistReorderButton({ playlistId, ownerId, initialEntries }: Props) {
   const { profile } = useAuth();
   const [open, setOpen] = useState(false);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(open, () => { setOpen(false); });
   const [entries, setEntries] = useState<Entry[]>(initialEntries);
   const [saving, setSaving] = useState(false);
   const backdropRef = useRef<HTMLDivElement>(null);

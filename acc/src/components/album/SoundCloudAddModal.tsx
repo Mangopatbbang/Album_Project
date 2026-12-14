@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { apiFetch } from "@/lib/apiFetch";
 import FilterSelect from "@/components/ui/FilterSelect";
+import CloseConfirmBox from "@/components/ui/CloseConfirmBox";
+import { useGuardedOverlayLayer } from "@/lib/overlayStack";
 
 const GENRES = [
   "Hip-Hop", "R&B", "Pop", "Rock",
@@ -45,15 +47,25 @@ export default function SoundCloudAddModal({ onClose, onAdded }: Props) {
   const mouseDownOnBackdrop = useRef(false);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  // 닫기 확인창 (입력 보호) — 입력한 내용이 있을 때만. docs/refactor/overlay-stack.md "입력 보호 적용 범위"
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const isDirty = [scUrl, title, artist, coverUrl, releaseDate, genre, region, tracklist].some((v) => v.trim() !== "");
+
+  // ✕·취소·배경·ESC·뒤로가기 공통 (오버레이 스택 — 입고 모달 위에 쌓임 → 이 창만 닫힘)
+  // 확인창 위 ESC → 확인창만 닫힘 / 뒤로가기 → 확인창 취소
+  const attemptClose = useGuardedOverlayLayer(true, {
+    isDirty: () => isDirty,
+    close: onClose,
+    confirmOpen: showCloseConfirm,
+    setConfirmOpen: setShowCloseConfirm,
+  });
+
+
 
   const handleFetch = async () => {
     if (!scUrl.trim()) return;
@@ -142,7 +154,7 @@ export default function SoundCloudAddModal({ onClose, onAdded }: Props) {
     <div
       ref={backdropRef}
       onMouseDown={(e) => { mouseDownOnBackdrop.current = e.target === backdropRef.current; }}
-      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) onClose(); mouseDownOnBackdrop.current = false; }}
+      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) attemptClose(); mouseDownOnBackdrop.current = false; }}
       style={{
         position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)",
         zIndex: 110, display: "flex", alignItems: "center", justifyContent: "center",
@@ -165,7 +177,7 @@ export default function SoundCloudAddModal({ onClose, onAdded }: Props) {
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={() => { attemptClose(); }}
             style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer", fontSize: 20 }}
             className="touch-target"
           >×</button>
@@ -332,9 +344,13 @@ export default function SoundCloudAddModal({ onClose, onAdded }: Props) {
 
         {error && <p style={{ color: "var(--error)", fontSize: 12 }}>{error}</p>}
 
+        {showCloseConfirm && (
+          <CloseConfirmBox onConfirm={() => { setShowCloseConfirm(false); onClose(); }} onCancel={() => setShowCloseConfirm(false)} />
+        )}
+
         {/* 버튼 */}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button onClick={onClose} style={{
+          <button onClick={() => { attemptClose(); }} style={{
             backgroundColor: "transparent", border: "1px solid var(--border)",
             color: "var(--text)", borderRadius: 6, padding: "8px 20px", fontSize: 13, cursor: "pointer",
           }}>취소</button>

@@ -15,8 +15,9 @@ import AlbumFilterSheet from "./AlbumFilterSheet";
 import { useBlockedAction } from "@/hooks/useBlockedAction";
 import {
   type AlbumFilters, ALBUMS_PATH, DEFAULT_FILTERS, isMySort, normalizeFilters, parseFilters, buildFilterQuery,
-  hasLoginOnlyFilters, stripLoginOnlyFilters, isOverlayHistoryEntry,
+  hasLoginOnlyFilters, stripLoginOnlyFilters,
 } from "./albumFilterUrl";
+import { isOverlayHistoryState } from "@/lib/overlayStack";
 
 type Props = {
   initialAlbums: AlbumWithRatings[];
@@ -233,7 +234,7 @@ export default function AlbumList({
   // (시트 안에서 바꾼 필터가 시트를 닫는 순간 옛 주소로 되돌아가지 않게).
   const writeFilterUrl = useCallback((f: AlbumFilters) => {
     const q = buildFilterQuery(f);
-    if (window.location.pathname !== ALBUMS_PATH || isOverlayHistoryEntry(window.history.state)) {
+    if (window.location.pathname !== ALBUMS_PATH || isOverlayHistoryState(window.history.state)) {
       pendingQueryRef.current = q;
       return;
     }
@@ -268,7 +269,7 @@ export default function AlbumList({
   /** 주소가 바뀌었을 때(이 화면이 쓴 게 아닐 때) 화면을 주소에 맞춘다 */
   const reconcileWithUrl = useCallback(() => {
     if (window.location.pathname !== ALBUMS_PATH) return; // 앨범 모달이 위에 떠 있는 동안 등
-    if (isOverlayHistoryEntry(window.history.state)) return;
+    if (isOverlayHistoryState(window.history.state)) return;
     const incoming = parseFilters(new URLSearchParams(window.location.search));
     const incomingQuery = buildFilterQuery(incoming);
     if (incomingQuery === lastWrittenQueryRef.current) {
@@ -829,6 +830,9 @@ return (
             >
               <AlbumCard album={album} onNavigate={() => {
                 setNavigatingAlbumId(album.id);
+                // 안전장치: 이동이 실패해 주소가 안 바뀌면 4초 뒤 해제 (정상이면 주소 변경 후 220ms에 먼저 해제됨)
+                if (navigatingClearRef.current) clearTimeout(navigatingClearRef.current);
+                navigatingClearRef.current = setTimeout(() => setNavigatingAlbumId(null), 4000);
                 fetchControllerRef.current?.abort();
                 if (debounceRef.current) clearTimeout(debounceRef.current);
                 if (search) trackSearch(search, albums.length);

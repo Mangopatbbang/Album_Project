@@ -6,6 +6,7 @@ import Spinner from "@/components/ui/Spinner";
 import AlbumModal from "@/components/album/AlbumModal";
 import type { AlbumWithRatings } from "@/types";
 import { apiFetch } from "@/lib/apiFetch";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type SortKey = "album" | "artist";
 
@@ -37,19 +38,11 @@ export default function LikedTracksButton({ userId }: { userId: string }) {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doClose(); };
-    document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = (e: PopStateEvent) => { if (!e.state?.modalOpen) doClose(); };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
+    return () => { document.body.style.overflow = ""; };
   }, [open]);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(open, () => { doClose(); });
 
   const handleOpen = async () => {
     setOpen(true);
@@ -132,7 +125,6 @@ export default function LikedTracksButton({ userId }: { userId: string }) {
           onClose={() => setSelectedAlbum(null)}
           source="liked_tracks"
           zIndex={300}
-          handleHistory
         />
       )}
       <button

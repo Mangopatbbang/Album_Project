@@ -94,10 +94,3 @@ export function stripLoginOnlyFilters(f: AlbumFilters): AlbumFilters {
     myScore: f.scoreUserId ? f.myScore : null,
   });
 }
-
-/** 지금 히스토리 항목이 모달·시트가 쌓은 항목인지 (그 위에선 주소를 고치지 않고 미뤄둔다) */
-export function isOverlayHistoryEntry(state: unknown): boolean {
-  if (!state || typeof state !== "object") return false;
-  const s = state as Record<string, unknown>;
-  return !!(s.modalOpen || s.filterOpen || s.sheetOpen || s.__overlay != null);
-}

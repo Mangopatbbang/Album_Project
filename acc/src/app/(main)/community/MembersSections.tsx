@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import UserAvatar from "@/components/ui/UserAvatar";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type UserRef = { id: string; display_name: string };
 
@@ -21,20 +22,11 @@ function SectionModal({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
-    document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    window.history.pushState({ popupOpen: true }, "");
-    const onPop = () => onCloseRef.current();
-    window.addEventListener("popstate", onPop);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("popstate", onPop);
-      document.body.style.overflow = "";
-      if (window.history.state?.popupOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => { onCloseRef.current(); });
 
   return (
     <div

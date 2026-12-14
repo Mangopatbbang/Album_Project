@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { trackFeatureClick } from "@/lib/track";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 export interface FilterOption {
   value: string | number;
@@ -27,7 +28,6 @@ export default function FilterSelect({ value, onChange, options, title, feature,
   const [mounted, setMounted] = useState(false);
   const prevOverflow = useRef("");
   const isMobileRef = useRef(false);
-  const popRef = useRef(false);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -37,26 +37,9 @@ export default function FilterSelect({ value, onChange, options, title, feature,
     };
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !isMobileRef.current) return;
-    popRef.current = false;
-    window.history.pushState({ filterSelectOpen: true }, "");
-    const onPop = () => { popRef.current = true; handleClose(); };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (!popRef.current && window.history.state?.filterSelectOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  // 모바일(아래 시트)은 뒤로가기로도 닫힘, 데스크탑(드롭다운)은 ESC로만. 모달 안에서 열려도 드롭다운만 닫힘
+  useOverlayLayer(open, () => { handleClose(); }, isMobile ? "history" : "escOnly");
 
   const currentLabel = options.find((o) => String(o.value) === String(value))?.label ?? "선택";
   const isActive = active !== undefined ? active : (String(value) !== "");

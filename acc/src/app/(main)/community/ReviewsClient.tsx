@@ -570,7 +570,6 @@ export default function ReviewsClient({ bestReviews = [] }: { bestReviews?: Revi
           album={selectedAlbum}
           onClose={() => setSelectedAlbum(null)}
           source="reviews"
-          handleHistory
           onSaved={() => fetchReviews({ userId: filterUser, albumId: filterAlbumId, search: filterReview, minScore, maxScore, sort, page })}
         />
       )}

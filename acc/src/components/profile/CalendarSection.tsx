@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import AlbumModal from "@/components/album/AlbumModal";
 import { AlbumWithRatings } from "@/types";
 import { scoreColor } from "@/lib/score";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type MonthItem = { key: string; label: string; count: number };
 export type DayAlbum = { id: string; title: string; artist: string; artist_display?: string; cover_url: string | null; score: number; is_encounter?: boolean; updatedAt?: string };
@@ -203,30 +204,12 @@ function CalendarPopup({ dailyAlbums, onClose, onAlbumClick }: { dailyAlbums: Da
   const [calMonth, setCalMonth] = useState(today.getMonth());
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; });
-
-  const selectedDayRef = useRef<string | null>(null);
-  useEffect(() => { selectedDayRef.current = selectedDay; }, [selectedDay]);
-
-  useEffect(() => {
-    window.history.pushState({ popupOpen: true }, "");
-    const onPop = (e: PopStateEvent) => { if (!e.state?.popupOpen) onCloseRef.current(); };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (selectedDayRef.current) setSelectedDay(null);
-        else onCloseRef.current();
-      }
-    };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.popupOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  // 날짜를 펼친 상태면 날짜만 접힘 — ESC·뒤로가기 모두 한 단계씩 이전 상태로 (기존 ESC 동작을 뒤로가기에도)
+  useOverlayLayer(true, () => {
+    if (selectedDay) { setSelectedDay(null); return false; }
+    onClose();
+  });
 
   const isCurrentMonth = calYear === today.getFullYear() && calMonth === today.getMonth();
 
@@ -316,7 +299,7 @@ function CalendarPopup({ dailyAlbums, onClose, onAlbumClick }: { dailyAlbums: Da
             dateKey={selectedDay}
             albums={dailyAlbums[selectedDay]}
             onClose={() => setSelectedDay(null)}
-            onAlbumClick={(a) => { onClose(); onAlbumClick(a); }}
+            onAlbumClick={onAlbumClick}
           />
         )}
         {/* 범례 */}
@@ -387,12 +370,12 @@ export default function CalendarSection({
         <CalendarPopup
           dailyAlbums={dailyData}
           onClose={() => setPopupOpen(false)}
-          onAlbumClick={(a) => { setPopupOpen(false); openAlbum(a); }}
+          onAlbumClick={openAlbum}
         />
       )}
 
       {selectedAlbum && (
-        <AlbumModal album={selectedAlbum} onClose={() => setSelectedAlbum(null)} source="profile_calendar" handleHistory />
+        <AlbumModal album={selectedAlbum} onClose={() => setSelectedAlbum(null)} source="profile_calendar" zIndex={400} /* 캘린더 팝업(300) 위 */ />
       )}
     </>
   );

@@ -8,7 +8,9 @@ import SoundCloudAddModal from "@/components/album/SoundCloudAddModal";
 import { apiFetch } from "@/lib/apiFetch";
 import FilterSelect from "@/components/ui/FilterSelect";
 import Spinner from "@/components/ui/Spinner";
+import CloseConfirmBox from "@/components/ui/CloseConfirmBox";
 import { trackFeatureClick } from "@/lib/track";
+import { useOverlayLayer, useGuardedOverlayLayer } from "@/lib/overlayStack";
 
 const GENRES = [
   "Hip-Hop", "R&B", "Pop", "Rock",
@@ -131,6 +133,8 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
 
   const [closing, setClosing] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<null | "spotify" | "metadata">(null);
+  // 닫기 확인창 (입력 보호) — docs/refactor/overlay-stack.md "입력 보호 적용 범위"
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const closingRef = useRef(false);
   const doClose = () => {
     if (closingRef.current) return;
@@ -146,29 +150,29 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
   const searchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") doClose(); };
-    document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { document.body.style.overflow = ""; };
   }, []);
 
-  useEffect(() => {
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = (e: PopStateEvent) => {
-      if (e.state?.modalOpen) return; // 자식(FilterSelect 등) cleanup back — 무시
-      if (!closingRef.current) doClose();
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // 잃으면 아까운 입력이 있는지 — 검색만 한 상태는 해당 없음.
+  // 후보를 고른 뒤 직접 입력하는 장르·지역·점수·한줄평, 또는 후보 없이 직접 적은 커버·수록곡
+  // (입고가 끝난 뒤 화면은 해당 없음)
+  const isDirty = !addedAlbumId && (
+    genre !== "" || region !== "" || score !== null || oneLineReview.trim() !== "" ||
+    (!selectedCandidate && (coverUrl.trim() !== "" || tracklist.trim() !== ""))
+  );
+
+  // ✕·취소·배경·ESC·뒤로가기 공통: 입력이 있으면 확인창, 없으면 닫기 (오버레이 스택 — docs/refactor/overlay-stack.md)
+  // 확인창 위 ESC → 확인창만 닫힘 / 뒤로가기 → 확인창 취소
+  const attemptClose = useGuardedOverlayLayer(true, {
+    isDirty: () => !closingRef.current && isDirty,
+    close: doClose,
+    confirmOpen: showCloseConfirm,
+    setConfirmOpen: (v) => { if (v) setConfirmDialog(null); setShowCloseConfirm(v); },
+  });
+
+  // 후보 전체 팝업: ESC·뒤로가기 → 팝업만 닫힘
+  useOverlayLayer(showCandidatePopup, () => { setShowCandidatePopup(false); });
 
   // 제목+아티스트 입력 시 중복 체크 (debounce 500ms)
   const checkDuplicates = (titleVal: string, artistVal: string, coverUrlVal?: string) => {
@@ -301,6 +305,7 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
   const isSingle = trackCount !== null && trackCount <= 2;
 
   const handleSubmit = async () => {
+    setShowCloseConfirm(false); // 닫기 확인창을 띄운 채 입고를 누른 경우 — 숨은 확인창이 ESC를 가로채지 않게
     if (!title.trim() || !artist.trim()) {
       setError("제목과 아티스트는 필수입니다.");
       return;
@@ -553,7 +558,7 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
     <div
       ref={backdropRef}
       onMouseDown={(e) => { mouseDownOnBackdrop.current = e.target === backdropRef.current; }}
-      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) doClose(); mouseDownOnBackdrop.current = false; }}
+      onMouseUp={(e) => { if (mouseDownOnBackdrop.current && e.target === backdropRef.current) attemptClose(); mouseDownOnBackdrop.current = false; }}
       style={{
         position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.7)",
         zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center",
@@ -570,7 +575,7 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
         {/* 헤더 */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <p style={{ color: "var(--text)", fontWeight: 700, fontSize: 18 }}>음반 입고</p>
-          <button onClick={doClose} style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer", fontSize: 20 }} className="touch-target">×</button>
+          <button onClick={() => { attemptClose(); }} style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer", fontSize: 20 }} className="touch-target">×</button>
         </div>
 
         {/* 입고 워크플로 안내 — Spotify 연결 전에만 표시 */}
@@ -907,6 +912,11 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
 
         {error && <p style={{ color: "var(--error)", fontSize: 12 }}>{error}</p>}
 
+        {/* 닫기 확인창 — 버튼 줄 위 전체 폭 (모바일에서 찌그러지지 않게) */}
+        {showCloseConfirm && (
+          <CloseConfirmBox onConfirm={() => { setShowCloseConfirm(false); doClose(); }} onCancel={() => setShowCloseConfirm(false)} />
+        )}
+
         {/* 버튼 */}
         <div style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center" }}>
           <button
@@ -952,7 +962,7 @@ export default function AlbumAddModal({ onClose, onAdded, initialSearch }: Props
             </div>
           )}
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={doClose} style={{
+            <button onClick={() => { attemptClose(); }} style={{
               backgroundColor: "transparent", border: "1px solid var(--border)",
               color: "var(--text)", borderRadius: 6, padding: "8px 20px", fontSize: 13, cursor: "pointer",
             }}>취소</button>

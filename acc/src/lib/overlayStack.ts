@@ -12,6 +12,8 @@
  * - 닫기 거절(false): 입력 중 확인창 등. 뒤로가기는 이미 한 칸 돌아갔으므로 항목을 다시 넣는다.
  *   단 짧은 시간 안에 반복되면 다시 넣지 않는다 (무한루프 최후 차단).
  * - 교체: 레이어가 닫히는 같은 순간에 다른 레이어가 열리면 back()+push 대신 현재 항목을 재사용한다 (경합 방지).
+ * - 정리: 레이어가 닫히면 "맨 위의 남은 항목들"(닫힌 레이어들이 남긴 항목)을 한 번에 지운다 —
+ *   여러 레이어가 동시에 닫혀도(예: SoundCloud 입고 저장 → 입고 모달까지 닫힘) 항목이 남지 않게.
  *
  * 각 레이어의 닫기 동작(애니메이션·확인창·닫힌 뒤 처리)은 레이어 자신이 그대로 수행한다. 스택은 "누구에게 전달할지"만 정한다.
  */
@@ -40,8 +42,12 @@ const REPUSH_GUARD_MS = 100;
 const stack: Layer[] = [];
 let seq = 0;
 let listenersInstalled = false;
-/** 닫힌 레이어의 항목 정리(back) 대기 중인 레이어 번호 — 같은 순간 열린 레이어가 있으면 재사용 */
-let pendingBackId: number | null = null;
+/** 지금 브라우저 히스토리에 남아 있다고 보는 레이어 항목 번호들 (쌓인 순서 = 오름차순) */
+let liveEntries: number[] = [];
+/** 항목 정리가 이번 틱 끝(microtask)에 예약됨 — 같은 순간 열린 레이어가 있으면 항목을 재사용 */
+let cleanupScheduled = false;
+/** leaveOverlaysThen이 항목을 정리하는 중 — 이 동안의 popstate는 닫기 요청이 아님 */
+let leaving = false;
 
 function currentEntryId(): number {
   const v = (window.history.state as Record<string, unknown> | null)?.[STATE_KEY];
@@ -50,8 +56,35 @@ function currentEntryId(): number {
 
 function pushEntry(id: number) {
   // Next.js(16)는 history.pushState를 감싸 라우터 상태(__NA 등)를 자동 복사한다 → 같은 페이지로 인식되어 안전.
-  // modalOpen: 아직 스택에 연결되지 않은 기존 오버레이들이 "자식 항목인지" 판별할 때 쓰는 표시 — 호환을 위해 유지.
-  window.history.pushState({ modalOpen: true, [STATE_KEY]: id }, "");
+  window.history.pushState({ [STATE_KEY]: id }, "");
+  liveEntries.push(id);
+}
+
+/** 열린 히스토리 레이어 중 맨 위 번호 (없으면 0) */
+function topOpenHistoryId(): number {
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i].kind === "history") return stack[i].id;
+  return 0;
+}
+
+/** 현재 항목이 닫힌 레이어의 것인지 (열린 레이어 것이 아니고, 우리가 만든 항목) */
+function isStaleCurrentEntry(cur: number): boolean {
+  return cur > 0 && liveEntries.includes(cur) && !stack.some((l) => l.kind === "history" && l.id === cur);
+}
+
+function scheduleCleanup() {
+  if (cleanupScheduled) return;
+  cleanupScheduled = true;
+  queueMicrotask(() => {
+    cleanupScheduled = false;
+    const cur = currentEntryId();
+    if (!isStaleCurrentEntry(cur)) return; // 이미 뒤로가기로 빠졌거나 페이지 이동 후 — 건드리지 않음 (기존 동작과 동일)
+    const top = topOpenHistoryId();
+    // 현재 항목부터 아래로, 열린 맨 위 레이어 항목 바로 위까지가 닫힌 레이어들이 남긴 항목
+    const stale = liveEntries.filter((id) => id > top && id <= cur);
+    liveEntries = liveEntries.filter((id) => !(id > top && id <= cur));
+    // 이 항목들의 레이어는 이미 스택에 없으므로 onPopState가 닫기 요청으로 착각하지 않음
+    window.history.go(-stale.length);
+  });
 }
 
 function request(layer: Layer, reason: CloseReason): boolean {
@@ -69,6 +102,9 @@ function onKeyDown(e: KeyboardEvent) {
 
 function onPopState() {
   const cur = currentEntryId();
+  // 현재 항목보다 위의 항목은 앞으로가기 쪽으로 밀려남 — 다음 push 때 브라우저가 버림
+  liveEntries = liveEntries.filter((id) => id <= cur);
+  if (leaving) return; // 다른 페이지로 이동하기 전 항목 정리 중 — 레이어는 이동으로 사라짐
   for (let i = stack.length - 1; i >= 0; i--) {
     const layer = stack[i];
     if (layer.kind !== "history") continue;
@@ -98,10 +134,11 @@ export function registerOverlay(kind: OverlayKind, requestClose: RequestClose): 
   const id = ++seq;
   stack.push({ id, kind, requestClose, closing: false, lastRepushAt: 0 });
   if (kind === "history") {
-    if (pendingBackId !== null && currentEntryId() === pendingBackId) {
+    const cur = currentEntryId();
+    if (cleanupScheduled && isStaleCurrentEntry(cur)) {
       // 교체: 방금 닫힌 레이어의 항목을 그대로 재사용 (back + push 경합 방지)
-      window.history.replaceState({ ...(window.history.state ?? {}), modalOpen: true, [STATE_KEY]: id }, "");
-      pendingBackId = null;
+      window.history.replaceState({ ...(window.history.state ?? {}), [STATE_KEY]: id }, "");
+      liveEntries = liveEntries.map((x) => (x === cur ? id : x));
     } else {
       pushEntry(id);
     }
@@ -114,14 +151,40 @@ export function unregisterOverlay(id: number) {
   if (idx < 0) return;
   const [layer] = stack.splice(idx, 1);
   if (layer.kind !== "history") return;
-  // 현재 항목이 이 레이어의 것일 때만 정리. 이미 뒤로가기로 빠졌거나 페이지 이동 후라면 건드리지 않음 (기존 동작과 동일)
-  if (currentEntryId() !== layer.id) return;
-  pendingBackId = layer.id;
-  queueMicrotask(() => {
-    if (pendingBackId !== layer.id) return; // 교체로 재사용됨
-    pendingBackId = null;
-    if (currentEntryId() === layer.id) window.history.back(); // 이 레이어는 이미 스택에 없으므로 onPopState가 무시
-  });
+  scheduleCleanup();
+}
+
+/**
+ * 레이어 안에서 다른 페이지로 이동할 때: 열린 레이어들이 쌓은 히스토리 항목을 먼저 지운 뒤 이동한다.
+ * → 이동한 페이지에서 뒤로가기 한 번이면 원래 페이지 (남은 항목 때문에 뒤로가기가 헛돌지 않음).
+ * 설계: docs/refactor/overlay-stack.md "모달 안에서 다른 페이지로 이동"
+ */
+export function leaveOverlaysThen(navigate: () => void) {
+  const cur = currentEntryId();
+  const ours = liveEntries.filter((id) => id <= cur);
+  if (leaving || cur === 0 || ours.length === 0) { navigate(); return; }
+  leaving = true;
+  liveEntries = liveEntries.filter((id) => id > cur);
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener("popstate", finish);
+    clearTimeout(fallback);
+    leaving = false;
+    navigate();
+  };
+  window.addEventListener("popstate", finish);
+  const fallback = setTimeout(finish, 500); // popstate가 안 오면(브라우저 차이) 그대로 이동
+  window.history.go(-ours.length);
+}
+
+/**
+ * 이 히스토리 상태가 레이어가 쌓은 항목인지 (예: 음반고 필터가 모달·시트 위에서는 주소 쓰기를 미룰 때).
+ * 모든 오버레이가 스택을 쓰므로 판단 기준은 이 모듈의 키 하나뿐.
+ */
+export function isOverlayHistoryState(state: unknown): boolean {
+  return typeof (state as Record<string, unknown> | null)?.[STATE_KEY] === "number";
 }
 
 /** 열린 오버레이가 하나라도 있는지 (예: 스와이프 탭 이동을 모달 위에서 막을 때) */
@@ -143,4 +206,39 @@ export function useOverlayLayer(open: boolean, onRequestClose: RequestClose, kin
     const id = registerOverlay(kind, (reason) => ref.current(reason));
     return () => unregisterOverlay(id);
   }, [open, kind]);
+}
+
+/**
+ * 입력 보호가 있는 레이어 (설계 결정 1 — docs/refactor/overlay-stack.md "입력 보호 적용 범위").
+ * - ✕·배경·취소 버튼(반환된 함수)·ESC·뒤로가기 → 잃을 입력이 있으면 확인창, 없으면 close
+ * - 확인창이 떠 있을 때 ESC → 확인창만 닫힘 (확인창은 히스토리 항목 없는 escOnly 레이어)
+ * - 확인창이 떠 있을 때 뒤로가기 → 확인창 취소 (모달 유지, 항목은 스택이 다시 넣음)
+ * 확인창 UI와 "닫기" 버튼은 각 모달이 그린다 (모달마다 문구·위치가 다름).
+ *
+ * @returns attemptClose — UI에서 닫으려 할 때 호출. 실제로 닫았으면 true
+ */
+export function useGuardedOverlayLayer(
+  open: boolean,
+  opts: {
+    /** 잃으면 아까운 입력이 있는지 (호출 시점 값) */
+    isDirty: () => boolean;
+    /** 확인 없이 실제로 닫기 (애니메이션 포함) */
+    close: () => void;
+    confirmOpen: boolean;
+    setConfirmOpen: (open: boolean) => void;
+    kind?: OverlayKind;
+  },
+): () => boolean {
+  const { isDirty, close, confirmOpen, setConfirmOpen, kind = "history" } = opts;
+  const attemptClose = (): boolean => {
+    if (isDirty()) { setConfirmOpen(true); return false; }
+    close();
+    return true;
+  };
+  useOverlayLayer(open, (reason) => {
+    if (reason === "back" && confirmOpen) { setConfirmOpen(false); return false; }
+    return attemptClose();
+  }, kind);
+  useOverlayLayer(open && confirmOpen, () => { setConfirmOpen(false); }, "escOnly");
+  return attemptClose;
 }

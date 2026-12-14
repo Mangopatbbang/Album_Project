@@ -12,6 +12,7 @@ import UserAvatar from "@/components/ui/UserAvatar";
 import SettingsModal from "@/components/ui/SettingsModal";
 import DeleteAccountModal from "@/components/ui/DeleteAccountModal";
 import LogoMark from "@/components/ui/LogoMark";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 
 export default function Header() {
@@ -59,6 +60,11 @@ export default function Header() {
 
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  // 드롭다운이라 ESC만 (뒤로가기는 기존대로 페이지 이동)
+  useOverlayLayer(showNotif, () => { setShowNotif(false); }, "escOnly");
+  useOverlayLayer(showSettings, () => { setShowSettings(false); }, "escOnly");
 
   const handleBellClick = async () => {
     setShowNotif((v) => !v);

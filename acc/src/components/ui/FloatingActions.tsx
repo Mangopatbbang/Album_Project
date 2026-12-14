@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { openTutorial } from "@/components/ui/TutorialModal";
 import { useAuth } from "@/context/AuthContext";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type Announcement = {
   id: number;
@@ -25,6 +26,8 @@ function AnnouncementsSheet({
   items: Announcement[];
   onClose: () => void;
 }) {
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(true, () => { onClose(); });
   return (
     <div
       style={{ position: "fixed", inset: 0, zIndex: 300, backgroundColor: "rgba(0,0,0,0.7)" }}

@@ -6,10 +6,11 @@
 // 바텀시트 열림 상태(ratingsSheetOpen)는 부모 effect가 참조하므로 부모 소유 — 여기서는 열기/닫기 콜백만 받는다.
 // 소감 펼침·호버는 이 구역에서만 쓰여 여기서 소유.
 import { useState } from "react";
-import Link from "next/link";
 import UserAvatar from "@/components/ui/UserAvatar";
 import { scoreColor, SCORE_COLORS } from "@/lib/score";
 import type { Rating, User } from "@/types";
+import { useOverlayLayer } from "@/lib/overlayStack";
+import OverlayLink from "@/components/ui/OverlayLink";
 
 type AvatarMap = Record<string, string | null>;
 
@@ -98,7 +99,7 @@ export default function MemberRatings({
               onMouseLeave={() => setHoveredReview(null)}
             >
               <span style={{ flexShrink: 0 }}><UserAvatar avatarUrl={avatarMap[user.id]} size={18} /></span>
-              <Link href={`/profile/${user.id}`} style={{ color: "var(--text-sub)", fontSize: 13, flexShrink: 0, textDecoration: "none" }} className="w-[72px] sm:w-[110px] truncate hover:text-[var(--accent)] transition-colors">{user.display_name}</Link>
+              <OverlayLink href={`/profile/${user.id}`} style={{ color: "var(--text-sub)", fontSize: 13, flexShrink: 0, textDecoration: "none" }} className="w-[72px] sm:w-[110px] truncate hover:text-[var(--accent)] transition-colors">{user.display_name}</OverlayLink>
 
               {r ? (
                 <>
@@ -128,9 +129,9 @@ export default function MemberRatings({
                   {likedByUsers.length > 0 && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                       {likedByUsers.map((u) => (
-                        <Link key={u.id} href={`/profile/${u.id}`} style={{ display: "inline-flex", opacity: 0.85 }} className="hover:opacity-100 transition-opacity">
+                        <OverlayLink key={u.id} href={`/profile/${u.id}`} style={{ display: "inline-flex", opacity: 0.85 }} className="hover:opacity-100 transition-opacity">
                           <UserAvatar avatarUrl={avatarMap[u.id]} size={14} />
-                        </Link>
+                        </OverlayLink>
                       ))}
                     </span>
                   )}
@@ -200,6 +201,8 @@ type RatingsSheetProps = {
 
 // 노출 조건(ratingsSheetOpen)은 부모가 판단한다.
 export function RatingsSheet({ sortedUsers, ratings, avatarMap, zIndex, onClose }: RatingsSheetProps) {
+  // ESC·뒤로가기: 시트만 닫힘 (오버레이 스택 — 앨범 모달 위 레이어)
+  useOverlayLayer(true, () => { onClose(); });
   return (
     <div
       onClick={onClose}
@@ -244,7 +247,7 @@ export function RatingsSheet({ sortedUsers, ratings, avatarMap, zIndex, onClose 
               return (
                 <div key={user.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
                   <span style={{ flexShrink: 0, marginTop: 2 }}><UserAvatar avatarUrl={avatarMap[user.id]} size={18} /></span>
-                  <Link href={`/profile/${user.id}`} onClick={onClose} style={{ color: "var(--text-sub)", fontSize: 13, flexShrink: 0, textDecoration: "none", width: 80 }} className="truncate hover:text-[var(--accent)] transition-colors">{user.display_name}</Link>
+                  <OverlayLink href={`/profile/${user.id}`} onClick={onClose} style={{ color: "var(--text-sub)", fontSize: 13, flexShrink: 0, textDecoration: "none", width: 80 }} className="truncate hover:text-[var(--accent)] transition-colors">{user.display_name}</OverlayLink>
                   {r ? (
                     <>
                       <span style={{ color: scoreColor(r.score), fontWeight: 700, fontSize: 15, flexShrink: 0, width: 18, textAlign: "right" }}>{r.score}</span>

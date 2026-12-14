@@ -10,6 +10,7 @@ import { useNotifications } from "@/context/NotificationsContext";
 import UserAvatar from "@/components/ui/UserAvatar";
 import { trackTabClick } from "@/lib/track";
 import { loginUrl } from "@/lib/loginRedirect";
+import { useOverlayLayer, leaveOverlaysThen } from "@/lib/overlayStack";
 
 const HomeIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -64,6 +65,10 @@ export default function BottomNav() {
   const [notifClosing, setNotifClosing] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const doCloseNotif = () => { setNotifClosing(true); setTimeout(() => { setNotifClosing(false); setNotifOpen(false); }, 160); };
+
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  // 뒤로가기로 닫힘 (설계 결정 3). 닫히는 애니메이션 중엔 다시 요청하지 않음
+  useOverlayLayer(notifOpen && !!profile, () => { if (!notifClosing) doCloseNotif(); });
 
   // 패널 외부 터치 시 닫기
   useEffect(() => {
@@ -195,7 +200,7 @@ export default function BottomNav() {
                     key={n.id}
                     onClick={() => {
                       doCloseNotif();
-                      if (!isSystemNotif && n.albumId) router.push(`/community?albumId=${n.albumId}&userId=${profile.id}`);
+                      if (!isSystemNotif && n.albumId) leaveOverlaysThen(() => router.push(`/community?albumId=${n.albumId}&userId=${profile.id}`));
                     }}
                     style={{
                       padding: "12px 18px",
@@ -262,9 +267,17 @@ export default function BottomNav() {
                 aria-current={active ? "page" : undefined}
                 {...(tour ? { "data-tour": tour } : {})}
                 onClick={(e) => {
-                  handleTap(href); if (notifOpen) doCloseNotif(); trackTabClick(label);
+                  handleTap(href); trackTabClick(label);
                   // 로그인 탭: 로그인 후 지금 보던 화면으로 돌아오게 (헤더 "입장"과 동일)
-                  if (href === "/login") { e.preventDefault(); router.push(loginUrl()); }
+                  const target = href === "/login" ? loginUrl() : href;
+                  if (notifOpen) {
+                    // 알림 패널이 열린 채 탭 이동 — 패널 기록 칸을 먼저 정리하고 이동 (남으면 뒤로가기가 헛돎)
+                    doCloseNotif();
+                    e.preventDefault();
+                    if (href !== "#") leaveOverlaysThen(() => router.push(target));
+                    return;
+                  }
+                  if (href === "/login") { e.preventDefault(); router.push(target); }
                 }}
                 style={{ color: active ? "var(--accent)" : "var(--text)", transition: "color 0.15s", boxShadow: active ? "inset 0 2px 0 var(--accent)" : "none" }}
                 className="flex-1 flex flex-col items-center justify-center gap-1 py-3"

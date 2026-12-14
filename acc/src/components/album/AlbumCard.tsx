@@ -30,10 +30,14 @@ export default function AlbumCard({ album, onNavigate }: Props) {
   const { users } = useUsers();
   const { profile } = useAuth();
 
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (navTimerRef.current) clearTimeout(navTimerRef.current); }, []);
+
   // URL이 바뀌면 (모달 열림/닫힘) navigating 상태 리셋
   useEffect(() => {
     if (pathname !== prevPathRef.current) {
       prevPathRef.current = pathname;
+      if (navTimerRef.current) { clearTimeout(navTimerRef.current); navTimerRef.current = null; }
       isNavigatingRef.current = false;
       setIsNavigating(false);
     }
@@ -65,6 +69,9 @@ export default function AlbumCard({ album, onNavigate }: Props) {
         if (isNavigatingRef.current) return;
         isNavigatingRef.current = true;
         setIsNavigating(true);
+        // 안전장치: 이동이 실패·취소돼 주소가 안 바뀌면 4초 뒤 해제 (정상이면 주소 변경 시 먼저 해제됨)
+        if (navTimerRef.current) clearTimeout(navTimerRef.current);
+        navTimerRef.current = setTimeout(() => { isNavigatingRef.current = false; setIsNavigating(false); }, 4000);
         markCardOpened(album.id);
         onNavigate?.();
         // RSC 응답 기다리지 않고 즉시 모달을 열기 위해 이벤트 디스패치
@@ -212,7 +219,6 @@ export default function AlbumCard({ album, onNavigate }: Props) {
         displayName={artistModal.display}
         onClose={() => setArtistModal(null)}
         onAlbumClick={(a) => { setArtistModal(null); router.push(`/album/${a.id}`, { scroll: false }); }}
-        handleHistory
       />
     )}
     </>

@@ -13,6 +13,7 @@ export default function StandaloneAlbumModal({ album }: { album: AlbumWithRating
         album={album}
         onClose={() => router.push("/albums")}
         source="direct_url"
+        routerManaged
         onSaved={async (albumId, updatedAlbum) => {
           if (updatedAlbum) {
             window.dispatchEvent(new CustomEvent("album-updated", { detail: { albumId, data: updatedAlbum } }));

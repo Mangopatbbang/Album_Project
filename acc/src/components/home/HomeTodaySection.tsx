@@ -451,7 +451,6 @@ export default function HomeTodaySection({ initialAlbum }: Props) {
           onClose={() => setModalOpen(false)}
           source="home_today"
           isEncounter={true}
-          handleHistory
           onSaved={async (albumId, updatedAlbum) => {
             if (albumId !== album?.id) return;
             if (updatedAlbum) { setAlbum(updatedAlbum as AlbumWithRatings); return; }

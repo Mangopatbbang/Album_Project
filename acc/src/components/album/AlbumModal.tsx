@@ -29,6 +29,8 @@ import { RatingHistoryTimeline, ListenCount } from "@/components/album/modal/Rat
 import AlbumTracklist from "@/components/album/modal/AlbumTracklist";
 import HofEvictPanel from "@/components/album/modal/HofEvictPanel";
 import MemberRatings, { RatingsSheet } from "@/components/album/modal/MemberRatings";
+import { useOverlayLayer, useGuardedOverlayLayer, leaveOverlaysThen } from "@/lib/overlayStack";
+import OverlayLink from "@/components/ui/OverlayLink";
 
 const RATING_GUIDE_INTRO = "본인이 만든 창작물을 지인에게 들려준 경험이 있는가? '괜찮네' '좋네' 등의 반응으로는 그 작품의 완성도를 판단할 수 없다. 그러한 반응은 오히려 평작의 반응에 가까우며, 만든 사람의 기분을 생각해 예의를 차려준 표현에 가깝다. 각 티어의 이름은 그 앨범을 들었을 때 직관적으로 생기는 '리액션'에서 유래했다.";
 
@@ -72,10 +74,14 @@ type Props = {
   zIndex?: number;
   source?: string;
   isEncounter?: boolean;
-  handleHistory?: boolean;
+  /**
+   * 주소형 모달(음반고 카드 /album/[id], 직접 접속 페이지) — 뒤로가기는 Next 라우터가 주소로 처리하므로
+   * 스택에는 ESC 전용으로 등록. 그 외(화면 안에서 뜨는 모달)는 뒤로가기로 이 모달만 닫힘 (기본)
+   */
+  routerManaged?: boolean;
 };
 
-export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, source, isEncounter, handleHistory }: Props) {
+export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, source, isEncounter, routerManaged }: Props) {
   const { profile } = useAuth();
   const { users } = useUsers();
   const avatarMap = useUserAvatars();
@@ -171,15 +177,22 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
     closeTimeoutRef.current = setTimeout(onClose, 160);
   };
 
-  const handleClose = () => {
-    if (isDirtyRef.current) { setShowCloseConfirm(true); return; }
-    doClose();
-  };
+  // ✕·배경·ESC·뒤로가기: 오버레이 스택 — 이 모달이 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  // 작성 중이면 확인창 → 확인창 위 ESC는 확인창만, 뒤로가기는 확인창 취소 (설계 결정 1)
+  const handleClose = useGuardedOverlayLayer(true, {
+    isDirty: () => !closingRef.current && isDirtyRef.current,
+    close: doClose,
+    confirmOpen: showCloseConfirm,
+    setConfirmOpen: (v) => { setShowCloseConfirm(v); if (!v) pendingNavRef.current = null; },
+    kind: routerManaged ? "escOnly" : "history",
+  });
+  // 앨범 삭제 확인: ESC → 확인만 닫힘
+  useOverlayLayer(showDeleteAlbumConfirm, () => { setShowDeleteAlbumConfirm(false); }, "escOnly");
 
   const handleToggleLike = async (idx: number) => {
     if (!profile) {
       setShakingTrackIdx(idx);
-      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push(loginUrl()));
+      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => leaveOverlaysThen(() => router.push(loginUrl())));
       setTimeout(() => setShakingTrackIdx(null), 420);
       return;
     }
@@ -206,7 +219,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
   const handleToggleLikeReview = async (reviewerId: string) => {
     if (!profile) {
       setShakingReviewId(reviewerId);
-      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => router.push(loginUrl()));
+      showToastWithAction("로그인 후 이용할 수 있어요", "입문하기 →", () => leaveOverlaysThen(() => router.push(loginUrl())));
       setTimeout(() => setShakingReviewId(null), 420);
       return;
     }
@@ -243,21 +256,6 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
       isMountedRef.current = false;
       if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
     };
-  }, []);
-
-  // 인라인 모달(URL 변경 없음)에서 Android/브라우저 뒤로가기 시 페이지 이탈 방지
-  // GlobalAlbumModalOverlay 경유 시에는 router가 히스토리를 관리하므로 이 effect 불필요
-  useEffect(() => {
-    if (!handleHistory) return;
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => { if (!closingRef.current) doClose(); };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      // 정상 닫기 시 더미 히스토리 엔트리 제거 (뒤로가기로 닫힌 경우엔 이미 pop됐으므로 스킵)
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 캐시된 이미지는 onLoad가 React 핸들러 부착 전에 이미 발화 — 페인트 전 동기 확인으로 opacity-0 프레임 제거
@@ -386,13 +384,9 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
     cardRef.current.style.overflowY = ratingsSheetOpen ? "hidden" : "auto";
   }, [ratingsSheetOpen]);
 
-  // ESC 닫기
+  // 입력칸 밖 Backspace로 브라우저 뒤로가기 방지 (ESC는 위 오버레이 스택이 처리)
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isDirtyRef.current) { setShowCloseConfirm(true); } else { doClose(); }
-        return;
-      }
       if (e.key === "Backspace") {
         const tag = (e.target as HTMLElement).tagName;
         if (tag !== "INPUT" && tag !== "TEXTAREA") e.preventDefault();
@@ -400,7 +394,6 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDelete = () => {
@@ -544,7 +537,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
       showToast("첫 청음 기록이에요! 평가가 쌓이면 취향 분석이 시작돼요");
     } else {
       showToastWithAction("청음을 기록했어요", "반응 보기 →", () => {
-        router.push(`/community?tab=reviews&albumId=${album.id}`);
+        leaveOverlaysThen(() => router.push(`/community?tab=reviews&albumId=${album.id}`));
       });
     }
     await afterSaveSuccess(optimisticFull as unknown as AlbumWithRatings | undefined);
@@ -764,7 +757,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
                   const nav = pendingNavRef.current;
                   pendingNavRef.current = null;
                   isDirtyRef.current = false;
-                  if (nav) { router.push(nav); } else { doClose(); }
+                  if (nav) { leaveOverlaysThen(() => router.push(nav)); } else { doClose(); }
                 }}
                 style={{ fontSize: 11, color: "var(--error)", background: "none", border: "none", cursor: "pointer", fontWeight: 600 }}
               >닫기</button>
@@ -840,7 +833,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
                 )}
               </div>
               {full && profile && profile.role !== "admin" && (full as FullAlbum)?.added_by !== profile.id && (
-                <Link
+                <OverlayLink
                   href="/board"
                   style={{
                     fontSize: 10, color: "var(--text-muted)", textDecoration: "none",
@@ -849,7 +842,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
                   className="hover:opacity-100 transition-opacity"
                 >
                   정보 오류?
-                </Link>
+                </OverlayLink>
               )}
               <button
                 onClick={handleClose}
@@ -995,7 +988,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
                           setShowCloseConfirm(true);
                           return;
                         }
-                        router.push(`/albums?genre=${encodeURIComponent(gDisplay)}`);
+                        leaveOverlaysThen(() => router.push(`/albums?genre=${encodeURIComponent(gDisplay)}`));
                       }}
                       onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = `${gColor}33`; }}
                       onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = `${gColor}1a`; }}
@@ -1385,7 +1378,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
               <p style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 8, lineHeight: 1.6 }}>
                 이 앨범을 내 기록에 담으려면<br />입문이 필요해요
               </p>
-              <Link href="/login" onClick={(e) => { e.preventDefault(); router.push(loginUrl()); }} style={{ color: "var(--accent)", fontSize: 13, fontWeight: 600 }}>입문하기 →</Link>
+              <Link href="/login" onClick={(e) => { e.preventDefault(); leaveOverlaysThen(() => router.push(loginUrl())); }} style={{ color: "var(--accent)", fontSize: 13, fontWeight: 600 }}>입문하기 →</Link>
             </div>
           )}
         </div>
@@ -1443,6 +1436,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
 
       {showCardPreview && myScore !== null && (
         <StoryCardPreviewModal
+          zIndex={zIndex + 20}
           title={data.title}
           artist={data.artist_display ?? data.artist}
           coverUrl={data.cover_url}
@@ -1459,6 +1453,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
 
       {editing && (
         <AlbumEditModal
+          zIndex={zIndex + 20}
           isAdmin={profile?.role === "admin"}
           album={{
             id: album.id,

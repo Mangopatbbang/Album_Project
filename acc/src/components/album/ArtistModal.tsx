@@ -9,6 +9,7 @@ import { scoreColor, glowBorder, glowShadow } from "@/lib/score";
 import { useUserAvatars } from "@/context/UserAvatarsContext";
 import UserAvatar from "@/components/ui/UserAvatar";
 import Spinner from "@/components/ui/Spinner";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type Props = {
   artistName: string;
@@ -16,11 +17,10 @@ type Props = {
   onClose: () => void;
   onAlbumClick?: (album: AlbumWithRatings) => void;
   source?: string;
-  handleHistory?: boolean;
   zIndex?: number;
 };
 
-export default function ArtistModal({ artistName, displayName, onClose, onAlbumClick, source, handleHistory, zIndex = 110 }: Props) {
+export default function ArtistModal({ artistName, displayName, onClose, onAlbumClick, source, zIndex = 110 }: Props) {
   const [albums, setAlbums] = useState<AlbumWithRatings[]>([]);
   const [avgScore, setAvgScore] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,29 +63,8 @@ export default function ArtistModal({ artistName, displayName, onClose, onAlbumC
     setTimeout(onClose, 180);
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!handleHistory) return;
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = () => {
-      if (closingRef.current) return;
-      closingRef.current = true;
-      setClosing(true);
-      setTimeout(onClose, 180);
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ESC·뒤로가기: 이 창만 닫힘 (오버레이 스택 — 앨범 모달 위에서 열려도 앨범은 유지)
+  useOverlayLayer(true, () => { handleClose(); });
 
   return (
     <div

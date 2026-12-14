@@ -11,6 +11,7 @@ import { AlbumWithRatings } from "@/types";
 import SpotifyAttribution from "@/components/ui/SpotifyAttribution";
 import { apiFetch } from "@/lib/apiFetch";
 import { trackFeatureClick } from "@/lib/track";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 type WatchlistAlbum = {
   id: string;
@@ -79,18 +80,10 @@ export default function WatchlistSection({ userId }: Props) {
     if (!popupOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.history.pushState({ modalOpen: true }, "");
-    const onPop = (e: PopStateEvent) => { if (!e.state?.modalOpen) setPopupOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPopupOpen(false); };
-    window.addEventListener("popstate", onPop);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("popstate", onPop);
-      document.removeEventListener("keydown", onKey);
-      if (window.history.state?.modalOpen) window.history.back();
-    };
+    return () => { document.body.style.overflow = prev; };
   }, [popupOpen]);
+  // ESC·뒤로가기: 오버레이 스택 — 맨 위일 때만 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(popupOpen, () => { setPopupOpen(false); });
 
   useEffect(() => {
     if (!isOwner) return;
@@ -313,7 +306,7 @@ export default function WatchlistSection({ userId }: Props) {
                 return (
                   <div key={album_id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <button
-                      onClick={() => { setPopupOpen(false); setSelectedAlbum(album); }}
+                      onClick={() => setSelectedAlbum(album)}
                       style={{ position: "relative", width: 40, height: 40, flexShrink: 0, borderRadius: 6, overflow: "hidden", border: "1px solid var(--border)", background: "var(--bg-elevated)", cursor: "pointer", padding: 0 }}
                     >
                       {album.cover_url
@@ -322,13 +315,13 @@ export default function WatchlistSection({ userId }: Props) {
                       }
                     </button>
                     <button
-                      onClick={() => { setPopupOpen(false); setSelectedAlbum(album); }}
+                      onClick={() => setSelectedAlbum(album)}
                       style={{ flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: 0 }}
                     >
                       <p style={{ color: "var(--text)", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{album.title}</p>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 1 }}>
                         <p style={{ color: "var(--text-muted)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
-                          <span onClick={(e) => { e.stopPropagation(); setPopupOpen(false); setArtistModal({ name: album.artist, display: album.artist_display ?? album.artist }); }} style={{ cursor: "pointer" }} className="hover:underline">{album.artist_display ?? album.artist}</span>{album.release_date ? ` · ${album.release_date.slice(0, 4)}` : ""}
+                          <span onClick={(e) => { e.stopPropagation(); setArtistModal({ name: album.artist, display: album.artist_display ?? album.artist }); }} style={{ cursor: "pointer" }} className="hover:underline">{album.artist_display ?? album.artist}</span>{album.release_date ? ` · ${album.release_date.slice(0, 4)}` : ""}
                         </p>
                         <SpotifyAttribution spotifyId={album.spotify_id} />
                       </div>
@@ -352,14 +345,14 @@ export default function WatchlistSection({ userId }: Props) {
           album={selectedAlbum}
           onClose={() => setSelectedAlbum(null)}
           source="watchlist"
-          handleHistory
+          zIndex={300} // 팝업(200) 위에 쌓임
           onSaved={(albumId) => {
             setItems((prev) => prev.filter((i) => i.album_id !== albumId));
             setSelectedAlbum(null);
           }}
         />
       )}
-      {artistModal && <ArtistModal artistName={artistModal.name} displayName={artistModal.display} onClose={() => setArtistModal(null)} onAlbumClick={(album) => { setArtistModal(null); setSelectedAlbum(album); }} source="watchlist" handleHistory />}
+      {artistModal && <ArtistModal artistName={artistModal.name} displayName={artistModal.display} onClose={() => setArtistModal(null)} onAlbumClick={(album) => { setArtistModal(null); setSelectedAlbum(album); }} source="watchlist" zIndex={300} />}
     </>
   );
 }
