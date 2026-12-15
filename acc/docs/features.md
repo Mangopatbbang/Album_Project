@@ -62,7 +62,7 @@
 | 앨범 추가 | `AlbumAddModal.tsx` | Spotify 검색 → 후보 선택 → DB 저장 (로그인 필요). 장르·지역·점수·한줄평(또는 직접 적은 커버·수록곡)을 입력한 뒤 닫으려 하면 확인창 (✕·취소·배경·ESC·뒤로가기 공통). 후보 전체 팝업·SoundCloud 입고는 ESC·뒤로가기 시 그 창만 닫힘 |
 | 랜덤 버튼 | `RandomButton.tsx` | 회전 애니메이션 + 미평가 앨범 랜덤 이동 |
 | FloatingActions | `FloatingActions.tsx` | 앨범 추가 + 랜덤 플로팅 버튼 |
-| 앨범 모달 | `AlbumModal.tsx` | 클릭 시 슬라이드업(모바일)/fadeIn(데스크탑) 상세 모달. ESC·뒤로가기·✕는 맨 위 창 하나만 닫음(오버레이 스택), 작성 중이면 확인창 |
+| 앨범 모달 | `AlbumModal.tsx` | 클릭 시 슬라이드업(모바일)/fadeIn(데스크탑) 상세 모달. ESC·뒤로가기·✕는 맨 위 창 하나만 닫음(오버레이 스택), 작성 중이면 확인창. 확인창 없이 사라지면(음반고 카드 모달 뒤로가기·페이지 이동·새로고침) 작성 중 내용 임시저장 → 다시 열면 복원(`lib/ratingDraft.ts`) |
 | Intercepting Route | `@modal/(.)album/[id]/` | URL 직접 접근 vs 네비게이션 클릭 분기 (모달 vs 전체 페이지) |
 
 ---
