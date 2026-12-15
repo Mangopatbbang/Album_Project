@@ -31,6 +31,7 @@ import HofEvictPanel from "@/components/album/modal/HofEvictPanel";
 import MemberRatings, { RatingsSheet } from "@/components/album/modal/MemberRatings";
 import { useOverlayLayer, useGuardedOverlayLayer, leaveOverlaysThen } from "@/lib/overlayStack";
 import OverlayLink from "@/components/ui/OverlayLink";
+import { saveRatingDraft, readRatingDraft, clearRatingDraft } from "@/lib/ratingDraft";
 
 const RATING_GUIDE_INTRO = "본인이 만든 창작물을 지인에게 들려준 경험이 있는가? '괜찮네' '좋네' 등의 반응으로는 그 작품의 완성도를 판단할 수 없다. 그러한 반응은 오히려 평작의 반응에 가까우며, 만든 사람의 기분을 생각해 예의를 차려준 표현에 가깝다. 각 티어의 이름은 그 앨범을 들었을 때 직관적으로 생기는 '리액션'에서 유래했다.";
 
@@ -137,6 +138,11 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
   const initialReviewRef = useRef<string>("");
   const initialScoreRef = useRef<number | null>(null);
   const initialPrivateNoteRef = useRef<string>("");
+  // 작성 중 임시저장 (lib/ratingDraft.ts) — 주소형 모달 뒤로가기 등 확인창 없이 사라질 때 대비.
+  // 복원: 각 요청이 자기 칸(점수·한줄평 / 메모)을 "임시저장본 ?? 서버 값"으로 한 번만 채움 → 늦게 온 서버 값이 덮어쓰는 일 없음
+  const draftMainDoneRef = useRef(false);
+  const draftNoteDoneRef = useRef(false);
+  const [draftRestored, setDraftRestored] = useState(false);
   const isDirtyRef = useRef(false);
   const pendingNavRef = useRef<string | null>(null);
   const touchStartY = useRef(0);
@@ -296,6 +302,17 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
               setMyLikedTracks(new Set(myRating.liked_tracks.split(",").map(Number)));
             }
           }
+          // 임시저장본이 있으면 점수·한줄평은 그 값으로 (서버 값은 initial로 남아 '바뀜' 판단·되돌리기에 쓰임)
+          if (!draftMainDoneRef.current) {
+            draftMainDoneRef.current = true;
+            const d = readRatingDraft(profile.id, album.id);
+            if (d && (d.score !== initialScoreRef.current || d.review !== initialReviewRef.current)) {
+              setMyScore(d.score);
+              setMyReview(d.review);
+              isDirtyRef.current = true;
+              setDraftRestored(true);
+            }
+          }
           const likedReviews = new Set<string>();
           (data.ratings as RatingWithLikes[]).forEach((r) => {
             if (r.liked_by?.split(",").includes(profile.id)) {
@@ -338,10 +355,51 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
         }
         if (Array.isArray(hist)) setMyHistory(hist);
         setIsWatchlisted(watch?.isWatchlisted ?? false);
+        // 임시저장본이 있으면 메모는 그 값으로
+        if (!draftNoteDoneRef.current) {
+          draftNoteDoneRef.current = true;
+          const d = readRatingDraft(profile.id, album.id);
+          if (d && d.note !== initialPrivateNoteRef.current) {
+            setMyPrivateNote(d.note);
+            isDirtyRef.current = true;
+            setDraftRestored(true);
+          }
+        }
       })
       .catch(() => {});
     return () => controller.abort();
   }, [album.id, profile?.id]);
+
+  // ── 작성 중 임시저장 ──
+  // 작성 중(isDirtyRef)인 채로 모달이 사라지거나 새로고침되면 저장. 저장·"닫기" 확인·평가 삭제는 isDirtyRef를 꺼서 저장 안 됨
+  const draftValuesRef = useRef({ score: myScore, review: myReview, note: myPrivateNote });
+  useEffect(() => { draftValuesRef.current = { score: myScore, review: myReview, note: myPrivateNote }; });
+  const profileIdRef = useRef(profile?.id);
+  useEffect(() => { profileIdRef.current = profile?.id; });
+  useEffect(() => {
+    const save = () => {
+      const uid = profileIdRef.current;
+      if (uid && isDirtyRef.current) saveRatingDraft(uid, album.id, draftValuesRef.current);
+    };
+    window.addEventListener("pagehide", save);
+    return () => { window.removeEventListener("pagehide", save); save(); };
+  }, [album.id]);
+
+  const dropDraft = () => { if (profile) clearRatingDraft(profile.id, album.id); };
+
+  useEffect(() => {
+    if (!draftRestored || !profile) return;
+    const uid = profile.id;
+    showToastWithAction("작성 중이던 내용을 불러왔어요", "되돌리기", () => {
+      setMyScore(initialScoreRef.current);
+      setMyReview(initialReviewRef.current);
+      setMyPrivateNote(initialPrivateNoteRef.current);
+      isDirtyRef.current = false;
+      clearRatingDraft(uid, album.id);
+    });
+  // 복원된 순간 한 번만
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftRestored]);
 
   const handleToggleWatchlist = async () => {
     if (!profile) { triggerBlock(); return; }
@@ -416,6 +474,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
     initialReviewRef.current = "";
     setMyLikedTracks(new Set());
     isDirtyRef.current = false;
+    dropDraft();
     if (optimisticFull) setFull(optimisticFull);
     trackFeatureClick("평점_삭제");
     onSaved?.(album.id, optimisticFull as unknown as AlbumWithRatings | undefined);
@@ -451,6 +510,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
     initialScoreRef.current = myScore;
     initialPrivateNoteRef.current = myPrivateNote;
     isDirtyRef.current = false;
+    dropDraft();
     setSaved(true);
     onSaved?.(album.id, freshData);
     setTimeout(() => setSaved(false), 2000);
@@ -757,6 +817,7 @@ export default function AlbumModal({ album, onClose, onSaved, zIndex = 100, sour
                   const nav = pendingNavRef.current;
                   pendingNavRef.current = null;
                   isDirtyRef.current = false;
+                  dropDraft();
                   if (nav) { leaveOverlaysThen(() => router.push(nav)); } else { doClose(); }
                 }}
                 style={{ fontSize: 11, color: "var(--error)", background: "none", border: "none", cursor: "pointer", fontWeight: 600 }}

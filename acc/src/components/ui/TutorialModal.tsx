@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { openOnboarding } from "@/components/ui/SpotlightTour";
+import { useOverlayLayer } from "@/lib/overlayStack";
 
 const STORAGE_KEY = "acs_tutorial_dismissed_v1";
 
@@ -455,6 +456,8 @@ export default function TutorialModal() {
     localStorage.setItem(STORAGE_KEY, "1");
     setOpen(false);
   };
+  // ESC·뒤로가기: 오버레이 스택 — ✕·배경 클릭과 같은 닫기 (docs/refactor/overlay-stack.md)
+  useOverlayLayer(open, () => { dismiss(); });
 
   if (!open) return null;
 
